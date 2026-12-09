@@ -1,0 +1,13 @@
+{
+  "name": "interledger-charts",
+  "private": true,
+  "packageManager": "pnpm@12.15.0",
+  "scripts": {
+    "changeset": "changeset",
+    "version": "changeset version && node scripts/sync-chart-versions.mjs",
+    "release": "changeset publish"
+  },
+  "devDependencies": {
+    "@changesets/cli": "^2.29.7"
+  }
+}

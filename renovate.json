@@ -1,19 +1,52 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
-    "config:recommended"
+    "config:recommended",
+    ":semanticCommits"
+  ],
+  "schedule": [
+    "0 0-5 * * 1"
+  ],
+  "minimumReleaseAge": "3 days",
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Versions marked with a '# renovate:' comment on the line above",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/[^/]+\\.ya?ml$/"
+      ],
+      "matchStrings": [
+        "#\\s*renovate:\\s*datasource=(?<datasource>\\S+)\\s+depName=(?<depName>\\S+)\\s*\\n\\s*[A-Za-z0-9_-]+\\s*:\\s*\"?(?<currentValue>[^\"\\s]+)\"?"
+      ]
+    }
   ],
   "packageRules": [
     {
-    "matchPaths": [
-      "charts/rafiki-money/**",
-      "charts/rafiki-auth/**",
-      "charts/rafiki-backend/**",
-      "charts/rafiki-frontend/**",
-      "charts/rafiki-boutique/backend/**",
-      "charts/rafiki-boutique/frontend/**"
-    ],
-    "enabled": false
+      "description": "CI tooling",
+      "matchFileNames": [
+        ".github/workflows/**",
+        "package.json",
+        "pnpm-lock.yaml"
+      ],
+      "semanticCommitScope": "ci"
+    },
+    {
+      "description": "A chart update is released only with a changeset",
+      "matchFileNames": [
+        "charts/**",
+        "!charts/tests/**",
+        "!charts/examples/**"
+      ],
+      "prBodyNotes": [
+        "This pull request changes a released chart. Before you merge, add a changeset (`pnpm changeset`) that names the chart, or the Changeset check fails and no new chart version is released."
+      ]
+    },
+    {
+      "description": "Placeholder images in chart default values",
+      "matchDepNames": [
+        "ghcr.io/interledger/somerepo"
+      ],
+      "enabled": false
     }
   ]
 }

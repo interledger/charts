@@ -1,0 +1,108 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  changesets:
+    name: Version or tag
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    outputs:
+      published: ${{ steps.changesets.outputs.published }}
+      charts: ${{ steps.charts.outputs.charts }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - id: changesets
+        uses: changesets/action@v1
+        with:
+          version: pnpm run version
+          publish: pnpm run release
+          title: 'chore: release charts'
+          commit: 'chore: release charts'
+          createGithubReleases: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Run tests on the release pull request
+        if: steps.changesets.outputs.hasChangesets == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh workflow run unit-tests.yml --repo "$GITHUB_REPOSITORY" --ref changeset-release/main
+      - id: charts
+        if: steps.changesets.outputs.published == 'true'
+        env:
+          PUBLISHED: ${{ steps.changesets.outputs.publishedPackages }}
+        run: |
+          echo "charts=$(jq -c '[.[] | {chart: .name, version: .version, path: ("charts/" + .name)}]' <<< "$PUBLISHED")" >> "$GITHUB_OUTPUT"
+
+  charts:
+    name: Publish chart ${{ matrix.chart.chart }}:${{ matrix.chart.version }}
+    needs: changesets
+    if: needs.changesets.outputs.published == 'true' && needs.changesets.outputs.charts != '[]'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        chart: ${{ fromJson(needs.changesets.outputs.charts) }}
+    env:
+      REGISTRY: ghcr.io
+      REPOSITORY: ${{ github.repository_owner }}/charts
+      CHART: ${{ matrix.chart.chart }}
+      CHART_PATH: ${{ matrix.chart.path }}
+      VERSION: ${{ matrix.chart.version }}
+      GHCR_USER: ${{ github.actor }}
+      GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: azure/setup-helm@v5
+        with:
+          # renovate: datasource=github-releases depName=helm/helm
+          version: v3.19.0
+      - name: Check the chart carries the released version
+        run: |
+          grep -qx "version: ${VERSION}" "$CHART_PATH/Chart.yaml" || { echo "::error::$CHART_PATH/Chart.yaml is not at ${VERSION}"; exit 1; }
+      - name: Check whether the version is already in GHCR
+        id: exists
+        run: |
+          set -euo pipefail
+          token=$(curl -fsS -u "$GHCR_USER:$GHCR_TOKEN" \
+            "https://$REGISTRY/token?scope=repository:$REPOSITORY/$CHART:pull" | jq -r .token)
+          code=$(curl -sS -o tags.json -w '%{http_code}' -H "Authorization: Bearer $token" \
+            "https://$REGISTRY/v2/$REPOSITORY/$CHART/tags/list?n=1000")
+          case "$code" in
+            200) jq -e --arg v "$VERSION" '(.tags // []) | any(.[]; . == $v)' tags.json >/dev/null && found=true || found=false ;;
+            404) found=false ;;
+            *) echo "::error::Cannot list tags of $CHART (HTTP $code)"; cat tags.json; exit 1 ;;
+          esac
+          echo "found=$found" >> "$GITHUB_OUTPUT"
+          [ "$found" = false ] || echo "::notice::$CHART:$VERSION is already in GHCR"
+      - if: steps.exists.outputs.found == 'false'
+        run: helm package "$CHART_PATH" --destination dist
+      - if: steps.exists.outputs.found == 'false'
+        run: echo "$GHCR_TOKEN" | helm registry login "$REGISTRY" --username "$GHCR_USER" --password-stdin
+      - if: steps.exists.outputs.found == 'false'
+        run: |
+          helm push "dist/$CHART-$VERSION.tgz" "oci://$REGISTRY/$REPOSITORY"
+          echo "::notice::Pushed oci://$REGISTRY/$REPOSITORY/$CHART:$VERSION"
