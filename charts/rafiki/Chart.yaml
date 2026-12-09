@@ -10,7 +10,7 @@ appVersion: "v2.4.0-beta"
 dependencies:
   - name: common
     version: 0.9.1
-    repository: https://interledger.github.io/charts/interledger
+    repository: oci://ghcr.io/interledger/charts
 
 maintainers:
   - name: Stephan Butler

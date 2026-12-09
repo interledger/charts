@@ -35,14 +35,9 @@ resources for it.
 
 ## How to use this chart
 
-1. Add the Interledger Helm repository.
-   ```
-   helm repo add interledger-helm https://interledger.github.io/charts/interledger
-   helm repo update
-   ```
-2. Create a values file for your application. Name it something like
+1. Create a values file for your application. Name it something like
    `myapp-values.yaml`.
-3. In the values file, enable the components you need and set their
+2. In the values file, enable the components you need and set their
    `image`. Every other field has a working default.
    ```yaml
    api:
@@ -52,9 +47,9 @@ resources for it.
        name: api
        tag: 1.0.0
    ```
-4. Install the chart with your values file.
+3. Install the chart with your values file.
    ```
-   helm install myapp interledger-helm/bascinet -f myapp-values.yaml
+   helm install myapp oci://ghcr.io/interledger/charts/bascinet --version <version> -f myapp-values.yaml
    ```
 
 ## Configuration reference
