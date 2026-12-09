@@ -1,3 +1,0 @@
-{{- define "app.configMap" -}}
-{{- end }}
-{{- include "common.configMapper" (list . .Values.configMaps "app.configMap") }}
