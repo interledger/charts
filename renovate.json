@@ -33,17 +33,16 @@
     {
       "description": "A chart update is released only with a changeset",
       "matchFileNames": [
-        "charts/common/**",
-        "charts/bascinet/**",
-        "charts/rafiki/**",
-        "charts/pg-autogrant/**"
+        "charts/**",
+        "!charts/tests/**",
+        "!charts/examples/**"
       ],
       "prBodyNotes": [
         "This pull request changes a released chart. Before you merge, add a changeset (`pnpm changeset`) that names the chart, or the Changeset check fails and no new chart version is released."
       ]
     },
     {
-      "description": "Placeholder images in the bascinet default values",
+      "description": "Placeholder images in chart default values",
       "matchDepNames": [
         "ghcr.io/interledger/somerepo"
       ],

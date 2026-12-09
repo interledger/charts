@@ -29,8 +29,8 @@ reviews:
   path_instructions:
     - path: 'charts/**'
       instructions: |
-        A change to a released chart (common, bascinet, rafiki, pg-autogrant) needs a
-        changeset in .changeset/ that names the chart. Check that its bump level fits
+        A released chart is a folder under charts/ with a package.json. A change to a
+        released chart needs a changeset in .changeset/ that names the chart. Check that its bump level fits
         the change: a removed or renamed value, or a changed default that changes the
         rendered output for existing users, is a major change. Flag a hand edit of
         `version` in Chart.yaml or package.json outside the chore: release charts pull
@@ -40,7 +40,7 @@ reviews:
         Every chart here and charts in other repositories depend on this library. Flag
         a change to a template signature or to the values contract that is not marked
         as a major change. A change to a template needs a matching test in
-        charts/tests/common-unittests/tests/.
+        a test chart under charts/tests/.
     - path: 'charts/*/templates/**'
       instructions: |
         A template change needs a matching change in the chart's tests/ folder, where

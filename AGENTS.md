@@ -15,10 +15,9 @@ on `common` from there.
 | Path | What it is |
 |---|---|
 | `charts/common/` | The library chart. Every chart here, and many charts in other repositories, depend on it |
-| `charts/bascinet/`, `charts/rafiki/`, `charts/pg-autogrant/` | Released application charts |
-| `charts/tests/common-unittests/` | Test chart for `common` (`file://../../common`). Not released |
-| `charts/examples/multideployment/` | Example chart for `common`. Not released |
-| `charts/<chart>/package.json` | The chart's version for changesets. Only released charts have one |
+| `charts/<chart>/` | A chart. A chart with a `package.json` is released; the file holds its version for changesets |
+| `charts/tests/` | Test charts for `common` (`file://` dependency). Not released |
+| `charts/examples/` | Example charts for `common`. Not released |
 | `.changeset/` | Pending changesets and the changesets config |
 | `scripts/sync-chart-versions.mjs` | Copies the version from `package.json` to `Chart.yaml` |
 | `docs/` | The frozen GitHub Pages Helm repository. Do not add to it |
@@ -45,8 +44,8 @@ on `common` from there.
 - **Never overwrite a published version.** A version in GHCR is immutable.
   Fix forward with a new version.
 - **Bump `common` with care.** A changed template signature or values
-  contract is a major change. Add a test in
-  `charts/tests/common-unittests/tests/` for every template change.
+  contract is a major change. Add a test to the test chart in
+  `charts/tests/` for every template change.
 - **A template change comes with tests** in the chart's `tests/` folder
   (helm-unittest), where the chart has one.
 - **Keep the vendored dependency current.** `helm package` uses the committed
@@ -56,8 +55,12 @@ on `common` from there.
 - **Keep packaging files out of the chart.** Each released chart's
   `.helmignore` lists `package.json`, `CHANGELOG.md` and `node_modules/`.
 - **A new released chart** needs `Chart.yaml`, `package.json` (its starting
-  version, `"private": true`), `.helmignore`, a README, an entry in
-  `pnpm-workspace.yaml` and helm-unittest suites.
+  version, `"private": true`), `.helmignore`, a README and helm-unittest
+  suites. `pnpm-workspace.yaml` picks up every `charts/*` folder with a
+  `package.json`.
+- **Refer to charts generically** in this file, `.coderabbit.yaml` and
+  `renovate.json` (released chart, library chart, test chart), so that adding,
+  renaming or removing a chart does not change them.
 - **No `pull_request_target` workflows.** They run with write access on
   code from the pull request. The workflows here run on `push` and
   `pull_request`.
@@ -70,8 +73,8 @@ on `common` from there.
 - Dependency: `repository: oci://ghcr.io/interledger/charts` (Helm adds the
   chart name).
 - Argo CD: `repoURL` must name the chart itself
-  (`oci://ghcr.io/interledger/charts/rafiki`), with `chart: rafiki`. GHCR has
-  no repository at the bare `.../charts` path.
+  (`oci://ghcr.io/interledger/charts/<chart>`), with `chart: <chart>`. GHCR
+  has no repository at the bare `.../charts` path.
 - The Pages URL `https://interledger.github.io/charts/interledger` still
   serves the old versions and gets no new ones.
 
@@ -80,7 +83,7 @@ on `common` from there.
 | Change in | Run |
 |---|---|
 | a chart's templates or values | `helm unittest charts/<chart>`, then `helm template charts/<chart> \| kubeconform -strict -summary -ignore-missing-schemas` |
-| `charts/common/` | the above for `charts/tests/common-unittests` and every released chart. CI does not run `common-unittests`: `unit-tests.yml` skips charts under `tests/` |
+| `charts/common/` | the above for the test charts in `charts/tests/` and every released chart. CI does not run the test charts: `unit-tests.yml` skips charts under `tests/` |
 | `Chart.yaml` dependencies | `helm dependency update charts/<chart>`, then `helm lint charts/<chart>` |
 | versioning | `pnpm install`, add a test changeset, `pnpm run version`, check the diff, then discard it |
 
