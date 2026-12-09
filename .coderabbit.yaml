@@ -1,0 +1,63 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+
+# CodeRabbit reads AGENTS.md as a coding guideline. The rules for this repository are
+# there and in README.md. Change them there, not here.
+
+language: en-US
+
+reviews:
+  profile: chill
+  high_level_summary: true
+  poem: false
+  in_progress_fortune: false
+  sequence_diagrams: false
+
+  auto_review:
+    enabled: true
+    drafts: false
+
+  # A merge of the release pull request publishes charts that other repositories deploy.
+  # A person from CODEOWNERS approves each pull request.
+  auto_approvals:
+    enabled: false
+
+  path_filters:
+    - '!pnpm-lock.yaml'
+    # Vendored dependencies, written by `helm dependency update`.
+    - '!charts/**/charts/*.tgz'
+
+  path_instructions:
+    - path: 'charts/**'
+      instructions: |
+        A change to a released chart (common, bascinet, rafiki, pg-autogrant) needs a
+        changeset in .changeset/ that names the chart. Check that its bump level fits
+        the change: a removed or renamed value, or a changed default that changes the
+        rendered output for existing users, is a major change. Flag a hand edit of
+        `version` in Chart.yaml or package.json outside the chore: release charts pull
+        request. `appVersion` is the application version and is set by hand.
+    - path: 'charts/common/**'
+      instructions: |
+        Every chart here and charts in other repositories depend on this library. Flag
+        a change to a template signature or to the values contract that is not marked
+        as a major change. A change to a template needs a matching test in
+        charts/tests/common-unittests/tests/.
+    - path: 'charts/*/templates/**'
+      instructions: |
+        A template change needs a matching change in the chart's tests/ folder, where
+        the chart has one.
+    - path: 'docs/**'
+      instructions: |
+        docs/ is the frozen GitHub Pages Helm repository. New chart versions go only to
+        oci://ghcr.io/interledger/charts. Flag any new or changed file under
+        docs/interledger/.
+    - path: '.changeset/*.md'
+      instructions: |
+        Each changeset names the charts it releases and gives one line for the
+        CHANGELOG. The line says what changes for a user of the chart.
+    - path: '.github/workflows/**'
+      instructions: |
+        Flag a `pull_request_target` trigger, a push to a chart version that already
+        exists in GHCR, and a write to docs/interledger/.
+
+chat:
+  allow_non_org_members: false

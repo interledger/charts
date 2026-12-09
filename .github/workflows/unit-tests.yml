@@ -24,7 +24,6 @@ jobs:
         - name: Find charts
           id: find_charts
           run: |
-            sudo apt install jq --yes
             echo "Finding all folders containing Chart.yaml files..."
             cd charts
             ls
@@ -37,7 +36,7 @@ jobs:
               echo "No charts found."
               exit 1;
             fi
-            echo "::set-output name=charts::$charts"
+            echo "charts=$charts" >> "$GITHUB_OUTPUT"
         
     test:
         name: Run Helm Unit Tests

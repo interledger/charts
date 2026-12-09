@@ -51,7 +51,8 @@ jobs:
         if: steps.changesets.outputs.published == 'true'
         env:
           PUBLISHED: ${{ steps.changesets.outputs.publishedPackages }}
-        run: echo "charts=$(jq -c '[.[] | {chart: .name, version: .version, path: ("charts/" + .name)}]' <<< "$PUBLISHED")" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "charts=$(jq -c '[.[] | {chart: .name, version: .version, path: ("charts/" + .name)}]' <<< "$PUBLISHED")" >> "$GITHUB_OUTPUT"
 
   charts:
     name: Publish chart ${{ matrix.chart.chart }}:${{ matrix.chart.version }}
@@ -77,6 +78,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: azure/setup-helm@v5
         with:
+          # renovate: datasource=github-releases depName=helm/helm
           version: v3.19.0
       - name: Check the chart carries the released version
         run: |
