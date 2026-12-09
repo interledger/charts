@@ -43,7 +43,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Run tests on the release pull request
-        if: steps.changesets.outputs.hasChangesets == 'true'
+        if: steps.changesets.outputs.pullRequestNumber != ''
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh workflow run unit-tests.yml --repo "$GITHUB_REPOSITORY" --ref changeset-release/main
