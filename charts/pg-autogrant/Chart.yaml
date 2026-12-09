@@ -8,7 +8,7 @@ appVersion: "v0.1.0"
 dependencies:
   - name: common
     version: 0.9.1
-    repository: https://interledger.github.io/charts/interledger
+    repository: oci://ghcr.io/interledger/charts
 
 maintainers:
   - name: Stephan
