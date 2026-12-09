@@ -1,0 +1,90 @@
+name: OCI backfill
+
+on:
+  workflow_dispatch:
+    inputs:
+      charts:
+        description: Charts to push, in order
+        default: common bascinet rafiki pg-autogrant
+        required: true
+      dry-run:
+        description: List what would be pushed without pushing
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: oci-publish
+  cancel-in-progress: false
+
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    env:
+      REGISTRY: ghcr.io
+      REPOSITORY: ${{ github.repository_owner }}/charts
+      CHARTS: ${{ inputs.charts }}
+      DRY_RUN: ${{ inputs.dry-run }}
+      GHCR_USER: ${{ github.actor }}
+      GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v7
+
+    - name: Set up Helm
+      uses: azure/setup-helm@v4
+      with:
+        version: v3.19.0
+
+    - name: Log in to GHCR
+      run: echo "$GHCR_TOKEN" | helm registry login "$REGISTRY" --username "$GHCR_USER" --password-stdin
+
+    - name: Push missing versions
+      run: |
+        set -euo pipefail
+
+        tags() {
+          local token code
+          token=$(curl -fsS -u "$GHCR_USER:$GHCR_TOKEN" \
+            "https://$REGISTRY/token?scope=repository:$REPOSITORY/$1:pull" | jq -r .token)
+          code=$(curl -sS -o tags.json -w '%{http_code}' -H "Authorization: Bearer $token" \
+            "https://$REGISTRY/v2/$REPOSITORY/$1/tags/list?n=1000")
+          case "$code" in
+            200) jq -r '.tags // [] | .[]' tags.json ;;
+            404) ;;
+            *) echo "::error::Cannot list tags of $1 (HTTP $code)"; cat tags.json; exit 1 ;;
+          esac
+        }
+
+        for f in docs/interledger/*.tgz; do
+          helm show chart "$f" | yq -r '[.name, .version] | join(" ")' | sed "s|\$| $f|"
+        done > packages.txt
+
+        echo "| Chart | In Pages | Pushed | Skipped |" >> "$GITHUB_STEP_SUMMARY"
+        echo "|---|---|---|---|" >> "$GITHUB_STEP_SUMMARY"
+
+        for chart in $CHARTS; do
+          existing=$(tags "$chart")
+          pushed=0 skipped=0
+          while read -r name version file; do
+            if grep -qxF "$version" <<< "$existing"; then
+              skipped=$((skipped + 1))
+              continue
+            fi
+            if [ "$DRY_RUN" = "true" ]; then
+              echo "Would push $file"
+            else
+              helm push "$file" "oci://$REGISTRY/$REPOSITORY"
+            fi
+            pushed=$((pushed + 1))
+          done < <(awk -v c="$chart" '$1 == c' packages.txt | sort -k2,2V)
+          total=$(awk -v c="$chart" '$1 == c' packages.txt | wc -l)
+          echo "| $chart | $total | $pushed | $skipped |" >> "$GITHUB_STEP_SUMMARY"
+        done
+
+        if [ "$DRY_RUN" = "true" ]; then
+          echo "Dry run: nothing was pushed." >> "$GITHUB_STEP_SUMMARY"
+        fi
