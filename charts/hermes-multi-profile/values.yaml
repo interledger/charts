@@ -132,13 +132,15 @@ workspace:
   size: 50Gi
   storageClass: ""
 
+# The gateway waits on the model API most of the time. With BotFather and two bots it
+# uses about 400Mi. Each loaded bot adds memory: raise the memory limit for many bots.
 resources:
   requests:
-    cpu: 250m
-    memory: 1Gi
+    cpu: 100m
+    memory: 512Mi
   limits:
-    cpu: "4"
-    memory: 8Gi
+    cpu: "1"
+    memory: 2Gi
 
 # Command-line tools installed onto the workspace volume at start, pinned by version
 # and SHA-256. BotFather uses gh to open pull requests.
