@@ -1,5 +1,11 @@
 # hermes-multi-profile
 
+## 0.3.0
+
+### Minor Changes
+
+- 11bddb1: BotFather now knows its deployment (admins, allowed users, Slack workspace) and starts each conversation by checking the sync status, the team's bots and open pull requests.
+
 ## 0.2.0
 
 ### Minor Changes
