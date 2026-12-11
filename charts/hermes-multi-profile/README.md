@@ -179,7 +179,15 @@ mcp_servers:
 ### BotFather
 
 BotFather is the default profile. The chart writes its instructions
-(`files/botfather/SOUL.md`) and its `make-a-bot` skill. To make a bot, BotFather:
+(`files/botfather/SOUL.md`) and its `make-a-bot` skill. It adds what it knows about the
+deployment: the release, the Slack workspace, the admins and the users allowed to use
+the app. Put what the chart cannot know, such as what the team does and which systems it
+uses, in `botFather.extraInstructions`.
+
+When an admin starts a conversation, BotFather reads the sync status, lists the bots in
+the profiles repository and the open pull requests, and answers with what it found.
+
+To make a bot, BotFather:
 
 1. clones the profiles repository into `/opt/data/workspace/profiles-repo`;
 2. writes the bot's folder on a branch and pushes it;

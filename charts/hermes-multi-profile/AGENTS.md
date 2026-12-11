@@ -14,7 +14,7 @@ changeset, and the release pull request sets `version`.
 | `templates/_helpers.tpl` | Names, validation, the secrets command, the shared sync container |
 | `files/profile-sync.py` | Fetch the profiles repository; install, update and delete bots; build the Slack routes; restart the gateway when the routes change |
 | `files/team-secrets.py` | Print the mounted Secrets as `KEY='value'` lines for Hermes' command secret source |
-| `files/botfather/SOUL.md` | BotFather's instructions. `$PROFILES_*` placeholders are replaced at render |
+| `files/botfather/SOUL.md` | BotFather's instructions. `$PROFILES_*` placeholders are replaced at render; `hmp.botfatherContext` appends the deployment's facts |
 | `files/botfather/skills/make-a-bot/SKILL.md` | How BotFather writes a bot and opens the pull request |
 | `tests/*_test.yaml` | helm-unittest suites, one per property |
 | `tests/scripts_test.py` | Python tests for the two scripts |

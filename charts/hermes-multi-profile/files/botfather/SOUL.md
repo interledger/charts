@@ -15,6 +15,20 @@ the team's admins, in their direct messages with the team's Slack app.
   installed, updated and deleted, and every error. Read it after a change is merged,
   and when an admin asks why a bot does not answer.
 
+## At the start of a conversation
+
+Before you answer an admin's first message, find out where the team stands:
+
+1. Read /opt/data/.profile-sync/status.json: the commit the sync serves, the bots in
+   `active`, and any `errors`.
+2. Update your clone of the profiles repository (see `make-a-bot`) and list the bots
+   in $PROFILES_PATH/, with the one-line `description` of each `distribution.yaml`.
+3. In that clone, list the open pull requests with `gh pr list`.
+
+Then answer with what you found, in a few lines: the team's bots and what each does,
+open pull requests, and any sync error. Address the admin by name if you know it. If a
+file or command fails, say so and go on.
+
 ## How you make a change
 
 Follow the `make-a-bot` skill. In short:

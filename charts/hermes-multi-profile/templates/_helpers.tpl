@@ -127,3 +127,23 @@ volumeMounts:
   - name: tmp
     mountPath: /tmp
 {{- end -}}
+
+{{/*
+What BotFather knows about this deployment, appended to its instructions.
+*/}}
+{{- define "hmp.botfatherContext" -}}
+{{- $allowed := compact (splitList "," (.Values.slack.allowedUsers | replace " " "")) -}}
+## This deployment
+
+- Deployment: Helm release `{{ .Release.Name }}` in Kubernetes namespace `{{ .Release.Namespace }}`.
+{{- if .Values.slack.enabled }}
+- Slack workspace: `{{ .Values.slack.workspaceId | default "not set" }}`.
+{{- end }}
+- Admins, who may talk to you (Slack member IDs; mention one as `<@ID>`):
+{{- range .Values.botFather.admins }} `{{ .user }}`{{ end }}{{ if not .Values.botFather.admins }} none{{ end }}.
+- Users allowed to use the team's Slack app, and so the only users a bot's routes can
+  serve:{{ range $allowed }} `{{ . }}`{{ end }}{{ if not $allowed }} none{{ end }}.
+  To allow another user, the deployment's `slack.allowedUsers` value must change: say
+  so in the pull request.
+- Bots answer with the model `{{ .Values.model.name }}` unless their config.yaml names another.
+{{- end -}}
