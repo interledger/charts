@@ -45,6 +45,32 @@ tests:
           path: data["make-a-bot.md"]
           pattern: 'name: make-a-bot'
 
+  - it: tells BotFather who its admins and allowed users are
+    set:
+      slack.allowedUsers: "U0000000001, U0000000002"
+      botFather.admins: [{ user: U0000000001 }]
+    asserts:
+      - matchRegex:
+          path: data["SOUL.md"]
+          pattern: 'Admins, who may talk to you \(Slack member IDs; mention one as `<@ID>`\): `U0000000001`\.'
+      - matchRegex:
+          path: data["SOUL.md"]
+          pattern: 'serve: `U0000000001` `U0000000002`\.'
+
+  - it: says so when no user is allowed
+    set:
+      slack.allowedUsers: ""
+    asserts:
+      - matchRegex:
+          path: data["SOUL.md"]
+          pattern: 'serve: none\.'
+
+  - it: tells BotFather to check where the team stands first
+    asserts:
+      - matchRegex:
+          path: data["SOUL.md"]
+          pattern: '## At the start of a conversation'
+
   - it: appends the deployment's own instructions
     set:
       botFather.extraInstructions: "Answer in Dutch."

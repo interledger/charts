@@ -79,7 +79,9 @@ botFather:
   # bot that answers it. Never BotFather: an unrouted message would otherwise reach the
   # default profile.
   unrouted: reject
-  # Appended to BotFather's instructions (files/botfather/SOUL.md).
+  # Appended to BotFather's instructions (files/botfather/SOUL.md), after the facts the
+  # chart adds itself (release, admins, allowed users). Describe the team here: what it
+  # does, its repositories and channels, the systems its bots may need.
   extraInstructions: ""
   # Extra Hermes configuration for BotFather only, merged over the chart's.
   config: {}

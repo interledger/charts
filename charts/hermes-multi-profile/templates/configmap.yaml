@@ -52,8 +52,9 @@ data:
     {{- .Files.Get "files/team-secrets.py" | nindent 4 }}
   SOUL.md: |
     {{- .Files.Get "files/botfather/SOUL.md" | replace "$PROFILES_REPOSITORY" (.Values.profiles.repository | default "(none: the deployment sets no profiles repository yet)") | replace "$PROFILES_REF" .Values.profiles.ref | replace "$PROFILES_PATH" .Values.profiles.path | nindent 4 }}
+    {{- include "hmp.botfatherContext" . | nindent 4 }}
     {{- with .Values.botFather.extraInstructions }}
-    {{- . | nindent 4 }}
+    {{- printf "\n%s" . | nindent 4 }}
     {{- end }}
   make-a-bot.md: |
     {{- .Files.Get "files/botfather/skills/make-a-bot/SKILL.md" | nindent 4 }}
