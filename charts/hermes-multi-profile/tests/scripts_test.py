@@ -247,6 +247,14 @@ class SafetyTest(HomeTestCase):
         self.assertIsNone(sync.git_token("git://example.org/r.git", status))
         self.assertEqual(len(status["warnings"]), 2)
 
+    def test_an_empty_distribution_owned_list_stays_the_whole_payload(self):
+        self.bot("allbot")
+        (self.root / "allbot" / "distribution.yaml").write_text(
+            "name: allbot\nversion: 1.0.0\ndistribution_owned: []\n")
+        staged = sync.stage("allbot", self.root / "allbot", SETTINGS)
+        self.assertIn("distribution_owned: []", (staged / "distribution.yaml").read_text())
+        self.assertEqual(sync.owned_paths(staged), sync.DEFAULT_OWNED)
+
     def test_a_distribution_owned_list_always_gets_config_yaml(self):
         self.bot("listbot")
         (self.root / "listbot" / "distribution.yaml").write_text(
@@ -273,7 +281,7 @@ class OwnershipTest(HomeTestCase):
     def test_a_removed_bot_is_deleted_only_when_the_sync_installed_it(self):
         state = self.install("gonebot")
         status = self.full_status()
-        sync.apply_bots({}, SETTINGS, state, status)
+        sync.delete_bots({"gonebot"}, state, status)
         self.assertEqual(status["deleted"], ["gonebot"])
         self.assertFalse((self.home / "profiles" / "gonebot").exists())
 
@@ -281,18 +289,92 @@ class OwnershipTest(HomeTestCase):
         state = self.install("takenbot")
         (self.home / "profiles" / "takenbot" / "distribution.yaml").write_text("source: /somewhere/else\n")
         status = self.full_status()
-        sync.apply_bots({}, SETTINGS, state, status)
+        sync.delete_bots({"takenbot"}, state, status)
         self.assertEqual(status["deleted"], [])
         self.assertTrue((self.home / "profiles" / "takenbot").is_dir())
         self.assertNotIn("takenbot", state["profiles"])
         self.assertIn("not installed by this sync", status["errors"][0])
 
-    def test_no_delete_when_the_revision_is_not_applied_in_full(self):
-        state = self.install("keptbot")
-        status = self.full_status()
-        sync.apply_bots({}, SETTINGS, state, status, delete=False)
+
+
+class PassTest(HomeTestCase):
+    """Whole sync passes against a local checkout, with fetch and restart replaced."""
+
+    def setUp(self):
+        super().setUp()
+        self.profiles = sync.REPO_DIR / "profiles"
+        (sync.REPO_DIR / ".git").mkdir(parents=True)
+        self.profiles.mkdir()
+        (self.profiles / "README.md").write_text("bots\n")
+        default_config = self.root / "default-config.json"
+        default_config.write_text("{}")
+        self.settings = dict(SETTINGS, repository="https://example.org/p.git", ref="main",
+                             defaultConfigFile=str(default_config))
+        self.restarts_work = False
+        self.saved.update(fetch=sync.fetch, restart_gateway=sync.restart_gateway, gateway_state=sync.gateway_state)
+        sync.fetch = lambda settings, status: "c0ffee"
+        sync.restart_gateway = self.fake_restart
+        sync.gateway_state = lambda: {}
+
+    def fake_restart(self, state, status):
+        if self.restarts_work and (state.get("restart") or {}).get("pending"):
+            state["restart"] = {"pending": False}
+
+    def add(self, name, channel):
+        folder = self.profiles / name
+        folder.mkdir()
+        (folder / "distribution.yaml").write_text(f"name: {name}\nversion: 1.0.0\n")
+        (folder / "routes.yaml").write_text(f"channels: [{channel}]\n")
+
+    def run_pass(self, first=False):
+        with contextlib.redirect_stderr(io.StringIO()):
+            sync.sync_once(self.settings, first_pass=first)
+        return json.loads(sync.STATUS_FILE.read_text())
+
+    def routes(self):
+        return (self.home / "config.yaml").read_text()
+
+    def test_a_removed_bot_is_deleted_only_after_the_gateway_drops_its_routes(self):
+        self.add("onebot", "C0ONE")
+        self.run_pass(first=True)
+        shutil.rmtree(self.profiles / "onebot")
+        status = self.run_pass()
+        self.assertNotIn("C0ONE", self.routes())
         self.assertEqual(status["deleted"], [])
-        self.assertIn("keptbot", state["profiles"])
+        self.assertTrue((self.home / "profiles" / "onebot").is_dir())
+        self.restarts_work = True
+        status = self.run_pass()
+        self.assertEqual(status["deleted"], ["onebot"])
+
+    def test_a_missing_path_keeps_the_routes_and_the_bots(self):
+        self.add("onebot", "C0ONE")
+        self.run_pass(first=True)
+        shutil.rmtree(self.profiles)
+        status = self.run_pass()
+        self.assertIn("C0ONE", self.routes())
+        self.assertEqual(status["deleted"], [])
+        self.assertFalse(status["restartPending"])
+
+    def test_a_conflicting_revision_keeps_the_last_good_routes(self):
+        self.add("onebot", "C0ONE")
+        self.run_pass(first=True)
+        self.add("otherbot", "C0ONE")
+        status = self.run_pass()
+        self.assertIn("both claim channel C0ONE", " ".join(status["errors"]))
+        self.assertIn("profile: onebot", self.routes())
+        self.assertNotIn("profile: otherbot", self.routes())
+        self.assertEqual(status["deleted"], [])
+
+    def test_clearing_the_repository_keeps_the_bots_it_installed(self):
+        self.add("onebot", "C0ONE")
+        self.run_pass(first=True)
+        self.settings["repository"] = ""
+        self.restarts_work = True
+        status = self.run_pass()
+        self.assertEqual(status["deleted"], [])
+        self.assertTrue((self.home / "profiles" / "onebot").is_dir())
+        self.assertNotIn("C0ONE", self.routes())
+        self.assertIn("stay installed", status["warnings"][0])
 
 
 class RestartTest(HomeTestCase):

@@ -59,15 +59,20 @@ name is the bot's profile name. The `profile-sync` script does these steps at po
    distribution owns (`SOUL.md`, `config.yaml`, `mcp.json`, `skills`) changes on the
    volume, the next sync puts back the file from git. A skill that the bot learned
    itself stays.
-3. Delete each bot that the sync installed and the repository no longer has. The sync
-   does not touch a profile that a person made by hand, or one that was installed again
-   from another source. When `profiles.path` is missing, or two bots claim one route,
-   the sync deletes nothing.
+3. Delete each bot that the sync installed and the repository no longer has, after the
+   gateway runs with routes that do not name the bot. The sync does not touch a
+   profile that a person made by hand, or one that was installed again from another
+   source.
 4. Write BotFather's `config.yaml` with the Slack routes. When the routes change,
    restart the gateway through its control socket. Hermes reads its routes only when
    it starts. The restart lets running turns finish first
    (`agent.restart_drain_timeout` in the managed scope). The sync tries the restart
    again on each pass until the gateway runs with a new process ID.
+
+When `profiles.path` is missing, or two bots claim one route, the revision is not
+applied in full: the last good routes stay, and the sync deletes nothing. Keep a file
+such as `README.md` in `profiles.path`, so that the folder stays when the last bot
+goes. When `profiles.repository` is empty, the sync deletes nothing either.
 
 The sync writes its last result to `/opt/data/.profile-sync/status.json`: the commit,
 the bots it installed, updated and deleted, and every error. `active` lists the bots
@@ -189,7 +194,7 @@ only.
 | `secrets.itemPath` | The team's 1Password item, `vaults/<vault>/items/<item>` |
 | `secrets.existingSecret` | An existing Secret instead of the 1Password item. With neither, the pod waits for a Secret named after the release |
 | `secrets.extraSecrets` | More Secrets in this namespace that the bots read, for example MCP client tokens |
-| `profiles.repository`, `.ref`, `.path` | The profiles repository. Empty runs BotFather alone, with no sync |
+| `profiles.repository`, `.ref`, `.path` | The profiles repository. Empty runs BotFather alone, with no sync; bots installed before stay, without routes |
 | `profiles.syncInterval` | Seconds between syncs. `0` syncs only at pod start |
 | `model.provider`, `model.name` | The model of every bot that sets none. A full model ID |
 | `slack.enabled`, `.workspaceId`, `.allowedUsers` | The team's Slack app. Off by default; `workspaceId` is required when on |

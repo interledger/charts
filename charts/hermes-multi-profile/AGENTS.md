@@ -46,9 +46,11 @@ changeset, and the release pull request sets `version`.
    `agent.restart_drain_timeout` in the managed scope above 0. With 0, Hermes cuts off
    running turns.
 8. **The sync deletes only what it owns.** It deletes a profile only when Hermes
-   records the sync's staging folder as the profile's source, and it deletes nothing
-   when the repository path is missing or the routes conflict. Keep these checks: an
-   error in one revision of the profiles repository must not remove every bot.
+   records the sync's staging folder as the profile's source, and only after the
+   gateway runs with routes that do not name it. It deletes nothing and keeps the last
+   good routes when the repository path is missing or the routes conflict, and it
+   deletes nothing when `profiles.repository` is empty. Keep these checks: an error in
+   one revision, or in the values, must not remove bots and their memory.
 9. **The managed scope path is fixed in the pod spec** (`HERMES_MANAGED_DIR`). A
    profile that can change that path can remove every managed setting.
 10. **Keep the image tag and `appVersion` the same.** A new Hermes version can change

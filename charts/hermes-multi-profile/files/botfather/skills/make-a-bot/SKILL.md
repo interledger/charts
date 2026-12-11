@@ -132,5 +132,7 @@ later. Tell the admin the result.
 
 ## Remove a bot
 
-Delete its folder in a pull request. The sync deletes the profile, with its memory and
-sessions. Say so in the pull request.
+Delete its folder in a pull request. Do not delete the last file in
+`$PROFILES_PATH/`: when that folder is missing, the sync changes nothing. The sync
+removes the bot's routes, and after the gateway restarts it deletes the profile, with
+its memory and sessions. Say so in the pull request.

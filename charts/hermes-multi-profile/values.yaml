@@ -47,8 +47,10 @@ secrets:
   extraSecrets: []
 
 # The team's profiles repository. Each folder under `path` with a distribution.yaml is
-# one bot, installed as a Hermes profile distribution under the folder's name. Empty
-# runs BotFather alone, with no sync.
+# one bot, installed as a Hermes profile distribution under the folder's name. Keep a
+# file such as README.md in `path`, so the folder stays when the last bot goes. Empty
+# runs BotFather alone, with no sync. Bots that a repository installed before stay
+# installed, without routes: remove them in git first to delete them.
 profiles:
   repository: ""
   ref: main

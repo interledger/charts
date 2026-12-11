@@ -164,7 +164,8 @@ def bots_in_repo(settings, status):
     root = REPO_DIR / settings["path"]
     bots = {}
     if not root.is_dir():
-        status["errors"].append(f"{settings['path']}/ does not exist in the repository; no bot changed")
+        status["errors"].append(f"{settings['path']}/ does not exist in the repository; no bot or route changed "
+                                "(to remove the last bot, keep another file in the folder)")
         return None
     for folder in sorted(p for p in root.iterdir() if p.is_dir() and not p.name.startswith(".")):
         if not (folder / "distribution.yaml").is_file():
@@ -208,7 +209,8 @@ def owned_paths(staged):
     default."""
     manifest = load_yaml(staged / "distribution.yaml") or {}
     owned = manifest.get("distribution_owned") if isinstance(manifest, dict) else None
-    if not isinstance(owned, list):
+    if not isinstance(owned, list) or not owned:
+        # Hermes reads a missing or empty list as the whole payload.
         return DEFAULT_OWNED
     return tuple(str(p).strip("/") for p in owned if str(p).strip("/"))
 
@@ -223,7 +225,7 @@ def stage(name, folder, settings):
     if not isinstance(manifest, dict):
         raise SyncError("distribution.yaml is not a mapping")
     owned = manifest.get("distribution_owned")
-    if isinstance(owned, list) and "config.yaml" not in owned:
+    if isinstance(owned, list) and owned and "config.yaml" not in owned:
         # The bot must install the chart's config.yaml: it carries the secret source.
         manifest["distribution_owned"] = owned + ["config.yaml"]
         (tmp / "distribution.yaml").write_text(dump_yaml(manifest), encoding="utf-8")
@@ -286,7 +288,8 @@ def release(name, managed, status):
                             "left alone and no longer managed")
 
 
-def apply_bots(bots, settings, state, status, delete=True):
+def apply_bots(bots, settings, state, status):
+    """Install and update. Deletion is a separate step: see delete_bots."""
     managed = state.setdefault("profiles", {})
     for name, folder in bots.items():
         try:
@@ -308,9 +311,12 @@ def apply_bots(bots, settings, state, status, delete=True):
         except (SyncError, OSError, ValueError, subprocess.TimeoutExpired) as exc:
             status["errors"].append(f"{name}: {exc}")
 
-    if not delete:
-        return
-    for name in sorted(set(managed) - set(bots)):
+
+def delete_bots(names, state, status):
+    """Delete bots that the repository no longer has. Call it only when the running
+    gateway no longer routes to them: a delete removes memory and sessions for good."""
+    managed = state.setdefault("profiles", {})
+    for name in sorted(names):
         try:
             if (HOME / "profiles" / name).is_dir() and not ours(name):
                 release(name, managed, status)
@@ -462,29 +468,39 @@ def sync_once(settings, first_pass):
     state = read_json(STATE_FILE, {})
     status = {"time": now(), "repository": settings["repository"], "ref": settings["ref"],
               "commit": None, "installed": [], "updated": [], "deleted": [], "errors": [], "warnings": []}
-    fetched = False
     if not settings["repository"]:
-        # No profiles repository: BotFather alone. Every bot this sync installed goes.
-        fetched = True
+        # No profiles repository: BotFather alone, with no bot routes. Bots that an
+        # earlier repository installed stay, with their memory: clearing the setting
+        # must not delete them. Remove them from git first to delete them.
+        bots, fetched = {}, False
         shutil.rmtree(REPO_DIR, ignore_errors=True)
+        if state.get("profiles"):
+            status["warnings"].append("no profiles repository; bots installed before stay installed, without routes: "
+                                      + ", ".join(sorted(state["profiles"])))
     else:
+        fetched = False
         try:
             status["commit"] = state["commit"] = fetch(settings, status)
             fetched = True
         except (SyncError, OSError, subprocess.TimeoutExpired) as exc:
             status["errors"].append(f"fetch: {exc}")
+        # After a failed fetch, the last checkout still gives the routes.
+        bots = bots_in_repo(settings, status) if (REPO_DIR / ".git").exists() else {}
 
-    bots = bots_in_repo(settings, status) if (REPO_DIR / ".git").exists() else {}
+    # The new revision is applied only when its routes are consistent as a whole.
+    # Otherwise, and when the path is missing, the last good routes stay and no bot is
+    # deleted: one bad revision must not redirect Slack traffic or remove a bot.
+    consistent = bots is not None and build_routes(bots, set(bots), settings, status) is not None
     if fetched and bots is not None:
-        # Check the routes of the new revision first. When they are inconsistent, the
-        # last good routes stay, so no bot they name is deleted in this pass.
-        consistent = build_routes(bots, set(bots), settings, {"errors": [], "warnings": []}) is not None
-        apply_bots(bots, settings, state, status, delete=consistent)
-    if bots is None:
-        bots = {}
+        apply_bots(bots, settings, state, status)
     served = set(state.get("profiles", {}))
+    removed = served - set(bots) if fetched and consistent else set()
 
-    routes = build_routes(bots, served, settings, status)
+    if consistent:
+        # Routes of the new revision, without the bots that go.
+        routes = build_routes(bots, served & set(bots), settings, {"errors": [], "warnings": []})
+    else:
+        routes = None
     if routes is None:
         routes = state.get("routes")
         if routes is None:
@@ -501,6 +517,12 @@ def sync_once(settings, first_pass):
         state["restart"] = {"pending": False}
     else:
         restart_gateway(state, status)
+    if removed and not (state.get("restart") or {}).get("pending"):
+        # The routes on disk and in the gateway no longer name these bots.
+        delete_bots(removed, state, status)
+    elif removed:
+        status["warnings"].append("deleted after the gateway restarts: " + ", ".join(sorted(removed)))
+    served = set(state.get("profiles", {}))
     status["restartPending"] = bool((state.get("restart") or {}).get("pending"))
     status["active"] = sorted(served & set(gateway_state().get("served_profiles") or []))
 
