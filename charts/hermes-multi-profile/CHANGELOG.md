@@ -1,5 +1,11 @@
 # hermes-multi-profile
 
+## 0.4.0
+
+### Minor Changes
+
+- db7e35f: Add `slack.allowAllUsers`, which lets every member of the Slack workspace use the app; the routes still decide which bot answers.
+
 ## 0.3.0
 
 ### Minor Changes
