@@ -1,0 +1,127 @@
+---
+name: make-a-bot
+description: Create, change or remove one of this team's bots through a pull request to the profiles repository.
+version: 1.0.0
+metadata:
+  hermes:
+    tags: [botfather, profiles]
+    category: botfather
+---
+
+# Make a bot
+
+A bot is one folder, `$PROFILES_PATH/<bot>/`, in the profiles repository
+`$PROFILES_REPOSITORY`. The folder's name is the bot's profile name: lowercase letters,
+digits, `-` and `_`. `default` and `botfather` are reserved.
+
+## 1. Get the repository
+
+```sh
+cd /opt/data/workspace
+if [ -d profiles-repo/.git ]; then
+  git -C profiles-repo fetch origin "$PROFILES_REF" && git -C profiles-repo checkout -B "$PROFILES_REF" "origin/$PROFILES_REF"
+else
+  git clone --branch "$PROFILES_REF" "$PROFILES_REPOSITORY" profiles-repo
+fi
+cd profiles-repo
+git checkout -b bot/<bot>-<short-change>
+```
+
+## 2. Write the folder
+
+```
+$PROFILES_PATH/<bot>/
+  distribution.yaml   required
+  SOUL.md             the bot's instructions
+  config.yaml         model, tools, MCP servers
+  routes.yaml         where the bot answers in Slack
+  skills/<name>/SKILL.md   optional
+  cron/jobs.json      optional scheduled jobs; they arrive paused
+```
+
+### distribution.yaml
+
+```yaml
+name: <bot>
+version: 1.0.0
+description: "<one line: what the bot does>"
+env_requires:            # every credential the bot uses, for the reviewer
+  - name: LINEAR_API_KEY
+    description: "Linear, read-only. 1Password field: LINEAR_API_KEY_<BOT>"
+    required: true
+```
+
+Bump `version` on every change.
+
+### SOUL.md
+
+Write it as instructions to the bot, in the second person:
+
+- who it is and who it serves;
+- what it does, step by step if the work has steps;
+- what it does not do, and what it says instead;
+- how it reports: format, length, which channel.
+
+### config.yaml
+
+```yaml
+# The chart adds the model (if absent) and the secret source. Never write `secrets:`.
+# model:
+#   default: claude-sonnet-5-5
+agent:
+  disabled_toolsets: [terminal, file, code_execution]   # drop what the bot does not need
+mcp_servers:
+  analytics:
+    url: "http://analytics-mcp:8080/mcp"                 # an MCP server in this namespace
+    headers:
+      Authorization: "Bearer ${ANALYTICS_MCP_TOKEN}"
+```
+
+### Credentials
+
+The bot reads credentials from the team's Secrets. A field `NAME_<BOT>` (upper case,
+`-` as `_`) reaches only this bot, as `NAME`; a plain `NAME` reaches every bot. Only
+names that end in `_API_KEY`, `_TOKEN`, `_SECRET`, `_KEY` or `_PASSWORD` can be given to
+one bot. Name each field in the pull request; a person adds it to 1Password.
+
+### routes.yaml
+
+Slack IDs only, never names. Ask the admin for the channel ID (channel details, at the
+bottom) and member IDs (profile, "Copy member ID").
+
+```yaml
+channels: ["C0123456789"]          # everyone in these channels gets this bot
+users: ["U0123456789"]             # these people get this bot everywhere
+userChannels:                      # these people, only in these channels
+  - { user: "U0123456789", channel: "C0123456789" }
+```
+
+- A user route beats a channel route.
+- Two bots may not claim the same channel, user, or user and channel. The sync then
+  keeps the old routes and reports the error.
+- A bot that posts scheduled reports needs a `channels` route to that channel.
+- The team's Slack app must be invited to the channel.
+- Every user in a route must be allowed to use the app at all; if not, say so in the
+  pull request, because that list is in the deployment's values.
+
+## 3. Open the pull request
+
+```sh
+git add "$PROFILES_PATH/<bot>"
+git commit -m "<bot>: <what changed>"
+git push -u origin HEAD
+gh pr create --fill --base "$PROFILES_REF"
+```
+
+Describe: what the bot does, where it answers, every credential field to add, and
+anything the deployment must change (a new MCP server, a user to allow).
+
+## 4. After the merge
+
+Within a few minutes, read `/opt/data/.profile-sync/status.json`. The bot must be in
+`profiles`, and `errors` must not name it. Tell the admin the result.
+
+## Remove a bot
+
+Delete its folder in a pull request. The sync deletes the profile, with its memory and
+sessions. Say so in the pull request.

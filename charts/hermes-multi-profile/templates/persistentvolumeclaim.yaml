@@ -1,0 +1,19 @@
+# Hermes' home: every profile, its memory and sessions, the sync's state and the
+# workspace. Argo CD never deletes it; delete it by hand when you mean it.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "hmp.fullname" . }}-data
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "hmp.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  accessModes: ["ReadWriteOnce"]
+  {{- with .Values.workspace.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.workspace.size }}

@@ -1,0 +1,16 @@
+# A team with its own Slack app, its bots in a profiles repository, its credentials in
+# 1Password, and an MCP server next to it.
+secrets:
+  itemPath: vaults/Example-Team/items/example-team-bots
+  extraSecrets: [analytics-mcp-clients]
+profiles:
+  repository: https://github.com/example-org/example-team-profiles.git
+slack:
+  enabled: true
+  workspaceId: T0000000001
+  allowedUsers: U0000000001,U0000000002
+botFather:
+  admins:
+    - { user: U0000000001, dm: D0000000001 }
+git:
+  authorEmail: botfather@example.org

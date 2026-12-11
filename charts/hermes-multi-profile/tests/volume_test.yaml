@@ -1,0 +1,13 @@
+suite: the bots' memory outlives a mistaken change
+templates:
+  - persistentvolumeclaim.yaml
+values:
+  - ../values.example.yaml
+
+tests:
+  - it: is never pruned or deleted by Argo CD
+    asserts:
+      - equal: { path: metadata.name, value: RELEASE-NAME-data }
+      - equal:
+          path: metadata.annotations["argocd.argoproj.io/sync-options"]
+          value: Prune=false,Delete=false

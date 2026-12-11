@@ -1,0 +1,86 @@
+# BotFather: the one bot the chart knows. It answers its admins in their DMs, and
+# nothing else reaches it.
+suite: BotFather is the default profile, for admins only
+templates:
+  - configmap.yaml
+values:
+  - ../values.example.yaml
+
+tests:
+  - it: runs every bot on Sonnet by default
+    asserts:
+      - matchRegex:
+          path: data["default-config.json"]
+          pattern: '"default": "claude-sonnet-5-5",\s+"provider": "anthropic"'
+      - matchRegex:
+          path: data["profile-sync.json"]
+          pattern: '"model": \{\s+"default": "claude-sonnet-5-5",\s+"provider": "anthropic"'
+
+  - it: routes each admin's DM to BotFather and rejects what no route claims
+    asserts:
+      - matchRegex:
+          path: data["profile-sync.json"]
+          pattern: '"admins": \[\s+\{\s+"dm": "D0000000001",\s+"user": "U0000000001"'
+      - matchRegex:
+          path: data["profile-sync.json"]
+          pattern: '"unrouted": "unrouted-reject"'
+      - matchRegex:
+          path: data["profile-sync.json"]
+          pattern: '"workspaceId": "T0000000001"'
+
+  - it: sends unrouted messages to a bot when the deployment names one
+    set:
+      botFather.unrouted: analyticsbot
+    asserts:
+      - matchRegex:
+          path: data["profile-sync.json"]
+          pattern: '"unrouted": "analyticsbot"'
+
+  - it: tells BotFather which repository it manages
+    asserts:
+      - matchRegex:
+          path: data["SOUL.md"]
+          pattern: 'repository: https://github.com/example-org/example-team-profiles.git, branch main, folder profiles/<bot>/'
+      - matchRegex:
+          path: data["make-a-bot.md"]
+          pattern: 'name: make-a-bot'
+
+  - it: appends the deployment's own instructions
+    set:
+      botFather.extraInstructions: "Answer in Dutch."
+    asserts:
+      - matchRegex:
+          path: data["SOUL.md"]
+          pattern: 'Answer in Dutch\.'
+
+  - it: merges extra Hermes config over BotFather's
+    set:
+      botFather.config: { terminal: { timeout: 600 } }
+    asserts:
+      - matchRegex:
+          path: data["default-config.json"]
+          pattern: '"timeout": 600'
+      - matchRegex:
+          path: data["default-config.json"]
+          pattern: '"backend": "local"'
+
+  - it: pins what no bot may change in the managed scope
+    asserts:
+      - matchRegex:
+          path: data["managed-config.yaml"]
+          pattern: 'multiplex_profiles: true'
+      - matchRegex:
+          path: data["managed-config.yaml"]
+          pattern: 'restart_drain_timeout: 180'
+      - matchRegex:
+          path: data["managed-config.yaml"]
+          pattern: 'adopt_external_logins: false'
+      - matchRegex:
+          path: data["managed-config.yaml"]
+          pattern: 'check: false'
+
+  - it: lets gh read BotFather's token from its file, never from the environment
+    asserts:
+      - matchRegex:
+          path: data["prepare.sh"]
+          pattern: 'token=/var/run/secrets/team/BOTFATHER_GITHUB_TOKEN'

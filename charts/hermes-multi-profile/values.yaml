@@ -1,0 +1,147 @@
+# One Hermes Agent per team, serving many bots.
+#
+# The chart knows one bot: BotFather, the default profile. BotFather creates and changes
+# the team's other bots by opening pull requests to the team's profiles repository. The
+# chart knows nothing about those bots, their channels or their users: the deployment
+# names the repository, and the repository holds every bot and its Slack routes.
+#
+# README.md explains the whole design. With these defaults the pod runs BotFather alone:
+# set `profiles.repository` for the team's bots, `slack` for the team's Slack app, and
+# `secrets` for the team's credentials.
+
+image:
+  repository: nousresearch/hermes-agent
+  tag: v0.22.5
+  pullPolicy: IfNotPresent
+
+# The model every bot runs on, unless its own config.yaml names another. `name` is the
+# full model ID: Hermes passes it to the provider unchanged, so an alias such as
+# `sonnet` fails every request.
+model:
+  provider: anthropic
+  name: claude-sonnet-5-5
+
+# The team's credentials, as one Secret mounted at /var/run/secrets/team, one file per
+# key. Every bot reads it through Hermes' command secret source. A key NAME_<BOT> (for
+# example LINEAR_API_KEY_ANALYTICSBOT) reaches only that bot, as NAME. A plain key
+# (ANTHROPIC_API_KEY) reaches every bot. Never use both forms for one name: the plain
+# key wins. Hermes aliases only names that end in _API_KEY, _TOKEN, _SECRET, _KEY or
+# _PASSWORD.
+#
+# Keys the chart reads itself, and keeps away from the bots:
+#   SLACK_BOT_TOKEN         xoxb-..., the team's Slack app (when slack.enabled)
+#   SLACK_APP_TOKEN         xapp-..., its app-level token with connections:write
+#   API_SERVER_KEY          the default profile's API key (when apiServer.enabled)
+#   PROFILES_GIT_TOKEN      optional: read access to the profiles repository
+#   BOTFATHER_GITHUB_TOKEN  optional: lets BotFather push branches and open pull
+#                           requests on the profiles repository, and nothing else
+secrets:
+  # A 1Password item, `vaults/<vault>/items/<item>`. A 1Password operator that watches
+  # this namespace turns it into the Secret named after the release.
+  itemPath: ""
+  # Or an existing Secret in this namespace. Takes precedence over itemPath. With
+  # neither, the pod waits for a Secret named after the release.
+  existingSecret: ""
+  # More Secrets in this namespace that the bots read the same way, for example the
+  # client tokens of an MCP server. Each is mounted at /var/run/secrets/extra/<name>.
+  extraSecrets: []
+
+# The team's profiles repository. Each folder under `path` with a distribution.yaml is
+# one bot, installed as a Hermes profile distribution under the folder's name. Empty
+# runs BotFather alone, with no sync.
+profiles:
+  repository: ""
+  ref: main
+  path: profiles
+  # Seconds between syncs. 0 syncs only when the pod starts.
+  syncInterval: 300
+
+slack:
+  enabled: false
+  # The workspace ID (T...). Every route carries it, because Slack member IDs are only
+  # unique within one workspace.
+  workspaceId: ""
+  # Slack member IDs (U...), comma-separated, that may talk to any bot. Hermes refuses
+  # everyone when this is empty. Every user in a bot's routes.yaml must be here too.
+  allowedUsers: ""
+
+botFather:
+  # Who may talk to BotFather, and where: only these users, only in their direct
+  # message with the team's Slack app. `dm` is the DM's channel ID (D...); it exists
+  # after the first message. A user route without the DM would beat every channel route.
+  admins: []
+  #  - { user: U0123456789, dm: D0123456789 }
+  # What happens to a Slack message that matches no route: `reject`, or the name of a
+  # bot that answers it. Never BotFather: an unrouted message would otherwise reach the
+  # default profile.
+  unrouted: reject
+  # Appended to BotFather's instructions (files/botfather/SOUL.md).
+  extraInstructions: ""
+  # Extra Hermes configuration for BotFather only, merged over the chart's.
+  config: {}
+
+# Hermes' OpenAI-compatible HTTP API, on 127.0.0.1 inside the pod. Each bot answers at
+# /p/<bot>/v1/... with its own API_SERVER_KEY_<BOT>. Used to test the chart; the chart
+# renders no Service for it.
+apiServer:
+  enabled: false
+  port: 8642
+
+# Settings no bot can change, in Hermes' managed scope (/etc/hermes, read-only).
+managed:
+  config:
+    updates:
+      check: false
+    telemetry:
+      shared_metrics:
+        enabled: false
+        send: false
+    auth:
+      adopt_external_logins: false
+    gateway:
+      multiplex_profiles: true
+    # The gateway reads its Slack routes only when it starts, so profile-sync restarts it
+    # when a bot's routes.yaml changes. Running turns get this many seconds to finish;
+    # Hermes' default, 0, would cut them off.
+    agent:
+      restart_drain_timeout: 180
+    # The bots run commands without asking. Their limits come from their instructions,
+    # and from what their credentials and MCP servers allow. Quote "off": YAML reads a
+    # bare off as false.
+    approvals:
+      mode: "off"
+      deny:
+        - "*rm -rf /opt/data"
+        - "*rm -rf /opt/data/"
+        - "*rm -rf /opt/data/[*]"
+
+git:
+  authorName: botfather
+  authorEmail: ""
+
+networkPolicy:
+  enabled: true
+  # Egress to every pod in this namespace: the MCP servers next to Hermes.
+  allowSameNamespace: true
+  # More egress rules, as NetworkPolicy `egress` entries.
+  extraEgress: []
+
+workspace:
+  size: 50Gi
+  storageClass: ""
+
+resources:
+  requests:
+    cpu: 250m
+    memory: 1Gi
+  limits:
+    cpu: "4"
+    memory: 8Gi
+
+# Command-line tools installed onto the workspace volume at start, pinned by version
+# and SHA-256. BotFather uses gh to open pull requests.
+tools:
+  - name: gh
+    url: https://github.com/cli/cli/releases/download/v2.103.3/gh_2.103.3_linux_amd64.tar.gz
+    sha256: 4c806978ffce1cec70853302a56d70ac6da4f19bae7adca4e1a8ab00633dd91d
+    archivePath: gh_2.103.3_linux_amd64/bin/gh
