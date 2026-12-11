@@ -1,5 +1,11 @@
 # hermes-multi-profile
 
+## 0.1.1
+
+### Patch Changes
+
+- 536e938: Lower the default resources of the Hermes container to a limit of 1 CPU and 2Gi of memory, and a request of 100m CPU and 512Mi.
+
 ## 0.1.0
 
 ### Minor Changes
