@@ -61,8 +61,8 @@ server.
 {{- fail "slack.workspaceId is required when slack.enabled: the workspace ID (T...). Every route carries it." }}
 {{- end }}
 {{- range .Values.botFather.admins }}
-{{- if not (and .user .dm (hasPrefix "D" .dm)) }}
-{{- fail "botFather.admins: each entry needs `user` (U...) and `dm`, the ID (D...) of that user's direct message with the app." }}
+{{- if not (and .user (regexMatch "^[UW][A-Z0-9]+$" (toString .user)) (or (not .dm) (hasPrefix "D" (toString .dm)))) }}
+{{- fail "botFather.admins: each entry needs `user`, a member ID (U... or W...). `dm`, the ID (D...) of that user's direct message with the app, is optional." }}
 {{- end }}
 {{- end }}
 {{- end }}

@@ -7,13 +7,16 @@ They need ruamel.yaml, which the Hermes image has. Run from the chart folder:
 """
 
 import contextlib
+import http.server
 import importlib.util
 import io
 import json
 import os
 import shutil
 import tempfile
+import threading
 import unittest
+import urllib.parse
 from pathlib import Path
 
 FILES = Path(__file__).resolve().parent.parent / "files"
@@ -375,6 +378,84 @@ class PassTest(HomeTestCase):
         self.assertTrue((self.home / "profiles" / "onebot").is_dir())
         self.assertNotIn("C0ONE", self.routes())
         self.assertIn("stay installed", status["warnings"][0])
+
+
+class FakeSlack(http.server.BaseHTTPRequestHandler):
+    """conversations.open: a DM ID per known user, an error for any other."""
+
+    dms = {"U0ADMIN": "D0ADMIN", "U0OTHER": "D0OTHER"}
+    calls = []
+
+    def do_POST(self):
+        body = urllib.parse.parse_qs(self.rfile.read(int(self.headers["Content-Length"])).decode())
+        user = body["users"][0]
+        FakeSlack.calls.append((self.path, self.headers["Authorization"], user))
+        answer = {"ok": True, "channel": {"id": self.dms[user]}} if user in self.dms else {"ok": False, "error": "user_not_found"}
+        data = json.dumps(answer).encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *args):
+        pass
+
+
+class AdminDmTest(HomeTestCase):
+    def setUp(self):
+        super().setUp()
+        self.saved.update(SLACK_TOKEN_FILE=sync.SLACK_TOKEN_FILE, SLACK_API=sync.SLACK_API)
+        self.server = http.server.HTTPServer(("127.0.0.1", 0), FakeSlack)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        sync.SLACK_API = f"http://127.0.0.1:{self.server.server_port}/api"
+        sync.SLACK_TOKEN_FILE = self.root / "SLACK_BOT_TOKEN"
+        sync.SLACK_TOKEN_FILE.write_text("xoxb-test\n")
+        FakeSlack.calls = []
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        super().tearDown()
+
+    def resolve(self, admins, state):
+        status = new_status()
+        with contextlib.redirect_stderr(io.StringIO()):
+            return sync.resolve_admins(dict(SETTINGS, admins=admins), state, status), status
+
+    def test_a_missing_dm_comes_from_slack_once_and_is_kept(self):
+        state = {}
+        admins, status = self.resolve([{"user": "U0ADMIN"}], state)
+        self.assertEqual(admins, [{"user": "U0ADMIN", "dm": "D0ADMIN"}])
+        self.assertEqual(FakeSlack.calls, [("/api/conversations.open", "Bearer xoxb-test", "U0ADMIN")])
+        self.assertEqual(status["errors"], [])
+        admins, _ = self.resolve([{"user": "U0ADMIN"}], state)
+        self.assertEqual(admins, [{"user": "U0ADMIN", "dm": "D0ADMIN"}])
+        self.assertEqual(len(FakeSlack.calls), 1)
+
+    def test_a_dm_in_the_values_needs_no_call(self):
+        admins, _ = self.resolve([{"user": "U0ADMIN", "dm": "D0GIVEN"}], {})
+        self.assertEqual(admins, [{"user": "U0ADMIN", "dm": "D0GIVEN"}])
+        self.assertEqual(FakeSlack.calls, [])
+
+    def test_an_admin_without_a_dm_gets_no_route_and_the_others_keep_theirs(self):
+        state = {}
+        admins, status = self.resolve([{"user": "U0GONE"}, {"user": "U0OTHER"}], state)
+        self.assertEqual(admins, [{"user": "U0OTHER", "dm": "D0OTHER"}])
+        self.assertIn("no DM for U0GONE yet, retrying: conversations.open: user_not_found", status["errors"][0])
+        self.assertNotIn("U0GONE", state["adminDms"])
+        routes = sync.build_routes({}, set(), dict(SETTINGS, admins=admins), new_status())
+        self.assertNotIn("U0GONE", json.dumps(routes))
+
+    def test_no_token_is_an_error_not_a_crash(self):
+        sync.SLACK_TOKEN_FILE.unlink()
+        admins, status = self.resolve([{"user": "U0ADMIN"}], {})
+        self.assertEqual(admins, [])
+        self.assertIn("SLACK_BOT_TOKEN is not in the team's Secret", status["errors"][0])
+
+    def test_no_slack_no_admins(self):
+        settings = dict(SETTINGS, admins=[{"user": "U0ADMIN"}], slack=dict(SETTINGS["slack"], enabled=False))
+        self.assertEqual(sync.resolve_admins(settings, {}, new_status()), [])
+        self.assertEqual(FakeSlack.calls, [])
 
 
 class RestartTest(HomeTestCase):
