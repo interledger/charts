@@ -45,9 +45,13 @@ changeset, and the release pull request sets `version`.
    `/opt/data/gateway.sock` (`pause-for-update`) when the routes change. Keep
    `agent.restart_drain_timeout` in the managed scope above 0. With 0, Hermes cuts off
    running turns.
-8. **The managed scope path is fixed in the pod spec** (`HERMES_MANAGED_DIR`). A
+8. **The sync deletes only what it owns.** It deletes a profile only when Hermes
+   records the sync's staging folder as the profile's source, and it deletes nothing
+   when the repository path is missing or the routes conflict. Keep these checks: an
+   error in one revision of the profiles repository must not remove every bot.
+9. **The managed scope path is fixed in the pod spec** (`HERMES_MANAGED_DIR`). A
    profile that can change that path can remove every managed setting.
-9. **Keep the image tag and `appVersion` the same.** A new Hermes version can change
+10. **Keep the image tag and `appVersion` the same.** A new Hermes version can change
    the profile CLI, the secret sources or the control socket. Run the kind test below
    before you change it.
 

@@ -52,19 +52,27 @@ name is the bot's profile name. The `profile-sync` script does these steps at po
 (in the `sync` init container) and every `profiles.syncInterval` seconds (in the
 `profile-sync` container):
 
-1. Fetch the repository at `profiles.ref`.
+1. Fetch the repository at `profiles.ref`. The sync sends `PROFILES_GIT_TOKEN` only to
+   an `https://` repository.
 2. Install each new folder with `hermes profile install`. Update each changed folder
-   with `hermes profile update --force-config`. Git always wins: the sync overwrites a
-   change made on the volume.
+   with `hermes profile update --force-config`. Git always wins: when a file that the
+   distribution owns (`SOUL.md`, `config.yaml`, `mcp.json`, `skills`) changes on the
+   volume, the next sync puts back the file from git. A skill that the bot learned
+   itself stays.
 3. Delete each bot that the sync installed and the repository no longer has. The sync
-   does not touch a profile that a person made by hand.
+   does not touch a profile that a person made by hand, or one that was installed again
+   from another source. When `profiles.path` is missing, or two bots claim one route,
+   the sync deletes nothing.
 4. Write BotFather's `config.yaml` with the Slack routes. When the routes change,
    restart the gateway through its control socket. Hermes reads its routes only when
    it starts. The restart lets running turns finish first
-   (`agent.restart_drain_timeout` in the managed scope).
+   (`agent.restart_drain_timeout` in the managed scope). The sync tries the restart
+   again on each pass until the gateway runs with a new process ID.
 
 The sync writes its last result to `/opt/data/.profile-sync/status.json`: the commit,
-the bots it installed, updated and deleted, and every error. BotFather reads this file.
+the bots it installed, updated and deleted, and every error. `active` lists the bots
+that the gateway serves now, and `restartPending` is `true` until the gateway restarts
+with new routes. BotFather reads this file.
 
 Hermes keeps each bot's memory, sessions and state on the volume. An update does not
 touch them. A delete removes them.

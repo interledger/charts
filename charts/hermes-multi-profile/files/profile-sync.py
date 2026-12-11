@@ -36,6 +36,7 @@ import time
 from pathlib import Path
 
 from ruamel.yaml import YAML
+from ruamel.yaml.error import YAMLError
 
 HOME = Path(os.environ.get("HERMES_HOME", "/opt/data"))
 STATE_DIR = HOME / ".profile-sync"
@@ -49,6 +50,10 @@ GIT_TOKEN_FILE = Path(os.environ.get("PROFILES_GIT_TOKEN_FILE", "/var/run/secret
 # Hermes' own rule for a profile name, plus the names this chart reserves.
 PROFILE_NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 RESERVED_NAMES = {"default", "botfather"}
+# What a distribution owns when its manifest names nothing (Hermes' DEFAULT_DIST_OWNED).
+# cron/ and distribution.yaml are left out of the drift check: Hermes merges the first
+# and writes the install source into the second.
+DEFAULT_OWNED = ("SOUL.md", "config.yaml", "mcp.json", "skills")
 
 yaml = YAML(typ="safe", pure=True)
 yaml.default_flow_style = False
@@ -67,8 +72,11 @@ def now():
 
 
 def load_yaml(path):
-    with open(path, encoding="utf-8") as handle:
-        return yaml.load(handle)
+    try:
+        with open(path, encoding="utf-8") as handle:
+            return yaml.load(handle)
+    except YAMLError as exc:
+        raise SyncError(f"{Path(path).name} is not valid YAML: {exc}".replace("\n", " ")) from exc
 
 
 def dump_yaml(data):
@@ -99,6 +107,7 @@ def read_json(path, default):
 
 
 def run(args, **kwargs):
+    # Never put a credential in args: they are logged.
     log("$ " + " ".join(args))
     proc = subprocess.run(args, capture_output=True, text=True, timeout=600, **kwargs)
     if proc.returncode != 0:
@@ -110,24 +119,37 @@ def run(args, **kwargs):
 # --- 1. git ------------------------------------------------------------------------
 
 
-def git(*args):
+def git_token(repository, status):
+    """The read token for the profiles repository, only for an https:// URL: over any
+    other transport the header would travel in clear text, or nowhere useful."""
+    if not GIT_TOKEN_FILE.is_file():
+        return None
+    token = GIT_TOKEN_FILE.read_text(encoding="utf-8").strip()
+    if not token:
+        return None
+    if not repository.startswith("https://"):
+        status["warnings"].append("PROFILES_GIT_TOKEN is set, but the repository URL is not https://; not sent")
+        return None
+    return token
+
+
+def git(*args, token=None):
     env = dict(os.environ, GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1", GIT_TERMINAL_PROMPT="0")
-    command = ["git"]
-    if GIT_TOKEN_FILE.is_file():
-        token = GIT_TOKEN_FILE.read_text(encoding="utf-8").strip()
-        if token:
-            basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
-            command += ["-c", f"http.extraHeader=Authorization: Basic {basic}"]
-    return run(command + ["-C", str(REPO_DIR), *args], env=env)
+    if token:
+        # Through the environment, not `-c`: the command line is logged.
+        basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
+        env.update(GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="http.extraHeader",
+                   GIT_CONFIG_VALUE_0=f"Authorization: Basic {basic}")
+    return run(["git", "-C", str(REPO_DIR), *args], env=env)
 
 
-def fetch(settings):
+def fetch(settings, status):
     REPO_DIR.mkdir(parents=True, exist_ok=True)
     if not (REPO_DIR / ".git").exists():
         git("init", "--quiet")
     remotes = git("remote").split()
     git("remote", "set-url" if "origin" in remotes else "add", "origin", settings["repository"])
-    git("fetch", "--quiet", "--depth", "1", "origin", settings["ref"])
+    git("fetch", "--quiet", "--depth", "1", "origin", settings["ref"], token=git_token(settings["repository"], status))
     git("checkout", "--quiet", "--force", "FETCH_HEAD")
     git("clean", "--quiet", "-fdx")
     return git("rev-parse", "HEAD").strip()
@@ -137,17 +159,20 @@ def fetch(settings):
 
 
 def bots_in_repo(settings, status):
+    """The bots in the checkout, or None when the folder is missing. A missing folder is
+    a wrong path or a move, not a request to delete every bot."""
     root = REPO_DIR / settings["path"]
     bots = {}
     if not root.is_dir():
-        status["errors"].append(f"{settings['path']}/ does not exist in the repository")
-        return bots
+        status["errors"].append(f"{settings['path']}/ does not exist in the repository; no bot changed")
+        return None
     for folder in sorted(p for p in root.iterdir() if p.is_dir() and not p.name.startswith(".")):
         if not (folder / "distribution.yaml").is_file():
             continue
         name = folder.name
         if not PROFILE_NAME.match(name):
-            status["errors"].append(f"{name}: not a valid profile name (lowercase letters, digits, - and _)")
+            status["errors"].append(f"{name}: not a valid profile name (a lowercase letter or digit, "
+                                    "then lowercase letters, digits, - and _; at most 64)")
             continue
         if name in RESERVED_NAMES or name == settings["unroutedProfile"]:
             status["errors"].append(f"{name}: the name is reserved by the chart")
@@ -178,15 +203,53 @@ def patched_config(folder, settings):
     return config
 
 
+def owned_paths(staged):
+    """What the distribution owns: its manifest's distribution_owned list, or Hermes'
+    default."""
+    manifest = load_yaml(staged / "distribution.yaml") or {}
+    owned = manifest.get("distribution_owned") if isinstance(manifest, dict) else None
+    if not isinstance(owned, list):
+        return DEFAULT_OWNED
+    return tuple(str(p).strip("/") for p in owned if str(p).strip("/"))
+
+
 def stage(name, folder, settings):
     target = STAGED_DIR / name
     tmp = STAGED_DIR / f".{name}.tmp"
     shutil.rmtree(tmp, ignore_errors=True)
     shutil.copytree(folder, tmp, symlinks=True)
     (tmp / "config.yaml").write_text(dump_yaml(patched_config(folder, settings)), encoding="utf-8")
+    manifest = load_yaml(tmp / "distribution.yaml") or {}
+    if not isinstance(manifest, dict):
+        raise SyncError("distribution.yaml is not a mapping")
+    owned = manifest.get("distribution_owned")
+    if isinstance(owned, list) and "config.yaml" not in owned:
+        # The bot must install the chart's config.yaml: it carries the secret source.
+        manifest["distribution_owned"] = owned + ["config.yaml"]
+        (tmp / "distribution.yaml").write_text(dump_yaml(manifest), encoding="utf-8")
     shutil.rmtree(target, ignore_errors=True)
     os.replace(tmp, target)
     return target
+
+
+def drifted(name, staged):
+    """True when an installed file that the distribution owns differs from git, for
+    example a SOUL.md changed on the volume. Files the distribution does not ship, such
+    as a skill the bot made itself, memory and sessions, are not compared."""
+    home = HOME / "profiles" / name
+    for owned in owned_paths(staged):
+        if owned == "distribution.yaml" or owned.split("/")[0] == "cron":
+            continue
+        source = staged / owned
+        files = [source] if source.is_file() else sorted(p for p in source.rglob("*") if p.is_file()) if source.is_dir() else []
+        for path in files:
+            rel = path.relative_to(staged)
+            if rel.parts[0] == "skills" and len(rel.parts) > 1 and rel.parts[1].startswith("."):
+                continue
+            installed = home / rel
+            if not installed.is_file() or installed.read_bytes() != path.read_bytes():
+                return True
+    return False
 
 
 def digest(folder):
@@ -207,29 +270,51 @@ def installed_source(name):
     return data.get("source") if isinstance(data, dict) else None
 
 
-def apply_bots(bots, settings, state, status):
+def ours(name):
+    """True when the profile on disk is the one this sync installed: its recorded source
+    is our staged folder. A profile someone made by hand under the same name is not."""
+    try:
+        return installed_source(name) == str(STAGED_DIR / name)
+    except SyncError:
+        return False
+
+
+def release(name, managed, status):
+    """Stop managing a profile that is no longer ours, and touch nothing of it."""
+    managed.pop(name, None)
+    status["errors"].append(f"{name}: the profile on disk was not installed by this sync; "
+                            "left alone and no longer managed")
+
+
+def apply_bots(bots, settings, state, status, delete=True):
     managed = state.setdefault("profiles", {})
     for name, folder in bots.items():
         try:
+            exists = (HOME / "profiles" / name).is_dir()
+            if exists and not ours(name):
+                if name in managed:
+                    release(name, managed, status)
+                    continue
+                raise SyncError("a profile with this name exists and was not installed by this sync")
             staged = stage(name, folder, settings)
             new_hash = digest(staged)
-            exists = (HOME / "profiles" / name).is_dir()
-            if exists and name not in managed:
-                # Adopt our own install after a lost state file; refuse anything else.
-                if installed_source(name) != str(staged):
-                    raise SyncError("a profile with this name exists and was not installed by this sync")
             if not exists:
                 run(["hermes", "profile", "install", str(staged), "--name", name, "--yes"])
                 status["installed"].append(name)
-            elif managed.get(name) != new_hash:
+            elif managed.get(name) != new_hash or drifted(name, staged):
                 run(["hermes", "profile", "update", name, "--force-config", "--yes"])
                 status["updated"].append(name)
             managed[name] = new_hash
         except (SyncError, OSError, ValueError, subprocess.TimeoutExpired) as exc:
             status["errors"].append(f"{name}: {exc}")
 
+    if not delete:
+        return
     for name in sorted(set(managed) - set(bots)):
         try:
+            if (HOME / "profiles" / name).is_dir() and not ours(name):
+                release(name, managed, status)
+                continue
             if (HOME / "profiles" / name).is_dir():
                 try:
                     run(["hermes", "profile", "delete", name, "--yes"])
@@ -335,8 +420,24 @@ def write_default_config(settings, routes):
     return write_if_changed(HOME / "config.yaml", dump_yaml(config))
 
 
-def restart_gateway(status):
-    """Ask the running gateway to drain and restart, so it reads the new routes."""
+def gateway_state():
+    return read_json(HOME / "gateway_state.json", {})
+
+
+def restart_gateway(state, status):
+    """Make the running gateway load the routes on disk. Hermes reads them only when it
+    starts. The restart stays pending in the state file until a new gateway process
+    runs: the socket accepting the request is not proof that the routes are loaded."""
+    restart = state.get("restart") or {}
+    if not restart.get("pending"):
+        return
+    running = gateway_state()
+    old_pid = restart.get("oldPid")
+    if old_pid is not None:
+        if running.get("pid") not in (None, old_pid) and running.get("gateway_state") == "running":
+            state["restart"] = {"pending": False}
+            log(f"the gateway restarted (pid {old_pid} -> {running.get('pid')}) and loaded the routes")
+        return
     try:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
             conn.settimeout(10)
@@ -345,10 +446,12 @@ def restart_gateway(status):
             answer = json.loads(conn.makefile().readline() or "{}")
         if not answer.get("ok"):
             raise SyncError(answer.get("error", "no answer"))
-        log(f"asked the gateway to restart for the new routes: {answer.get('result')}")
-        status["gatewayRestarted"] = True
+        result = answer.get("result") or {}
+        restart["oldPid"] = result.get("pid") or running.get("pid")
+        state["restart"] = restart
+        log(f"asked the gateway to restart for the new routes: {result}")
     except (OSError, ValueError, SyncError) as exc:
-        status["errors"].append(f"routes changed, but the gateway restart failed: {exc}")
+        status["errors"].append(f"the routes changed, but the gateway restart failed; retrying: {exc}")
 
 
 # --- one pass ------------------------------------------------------------------------
@@ -366,14 +469,19 @@ def sync_once(settings, first_pass):
         shutil.rmtree(REPO_DIR, ignore_errors=True)
     else:
         try:
-            status["commit"] = state["commit"] = fetch(settings)
+            status["commit"] = state["commit"] = fetch(settings, status)
             fetched = True
         except (SyncError, OSError, subprocess.TimeoutExpired) as exc:
             status["errors"].append(f"fetch: {exc}")
 
     bots = bots_in_repo(settings, status) if (REPO_DIR / ".git").exists() else {}
-    if fetched:
-        apply_bots(bots, settings, state, status)
+    if fetched and bots is not None:
+        # Check the routes of the new revision first. When they are inconsistent, the
+        # last good routes stay, so no bot they name is deleted in this pass.
+        consistent = build_routes(bots, set(bots), settings, {"errors": [], "warnings": []}) is not None
+        apply_bots(bots, settings, state, status, delete=consistent)
+    if bots is None:
+        bots = {}
     served = set(state.get("profiles", {}))
 
     routes = build_routes(bots, served, settings, status)
@@ -387,8 +495,14 @@ def sync_once(settings, first_pass):
     if write_default_config(settings, routes):
         status["routesChanged"] = True
         log(f"wrote {HOME / 'config.yaml'} with {len(routes)} routes")
-        if not first_pass:
-            restart_gateway(status)
+        state["restart"] = {"pending": not first_pass}
+    if first_pass:
+        # The gateway starts after this pass and reads the routes then.
+        state["restart"] = {"pending": False}
+    else:
+        restart_gateway(state, status)
+    status["restartPending"] = bool((state.get("restart") or {}).get("pending"))
+    status["active"] = sorted(served & set(gateway_state().get("served_profiles") or []))
 
     status["profiles"] = sorted(served)
     write_if_changed(STATE_FILE, json.dumps(state, indent=2, sort_keys=True) + "\n")

@@ -11,8 +11,9 @@ metadata:
 # Make a bot
 
 A bot is one folder, `$PROFILES_PATH/<bot>/`, in the profiles repository
-`$PROFILES_REPOSITORY`. The folder's name is the bot's profile name: lowercase letters,
-digits, `-` and `_`. `default` and `botfather` are reserved.
+`$PROFILES_REPOSITORY`. The folder's name is the bot's profile name: 1 to 64
+characters, lowercase letters, digits, `-` and `_`, and the first character is a letter
+or a digit. `default`, `botfather` and `unrouted-reject` are reserved.
 
 ## 1. Get the repository
 
@@ -118,8 +119,16 @@ anything the deployment must change (a new MCP server, a user to allow).
 
 ## 4. After the merge
 
-Within a few minutes, read `/opt/data/.profile-sync/status.json`. The bot must be in
-`profiles`, and `errors` must not name it. Tell the admin the result.
+Within a few minutes, read `/opt/data/.profile-sync/status.json`. Installed is not
+the same as active: a change to the routes takes effect only after the gateway restarts.
+The bot is active when:
+
+- the bot is in `active`,
+- `restartPending` is `false`,
+- and `errors` does not name the bot.
+
+If the bot is in `profiles` but not yet in `active`, read the file again a few minutes
+later. Tell the admin the result.
 
 ## Remove a bot
 

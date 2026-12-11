@@ -143,9 +143,9 @@ spec:
             - name: team
               mountPath: /var/run/secrets/team
               readOnly: true
-            {{- range .Values.secrets.extraSecrets }}
-            - name: extra-{{ . }}
-              mountPath: /var/run/secrets/extra/{{ . }}
+            {{- range $i, $name := .Values.secrets.extraSecrets }}
+            - name: extra-{{ $i }}
+              mountPath: /var/run/secrets/extra/{{ $name }}
               readOnly: true
             {{- end }}
             - name: run
@@ -177,10 +177,11 @@ spec:
           secret:
             secretName: {{ $secret }}
             defaultMode: 0440
-        {{- range .Values.secrets.extraSecrets }}
-        - name: extra-{{ . }}
+        {{- range $i, $name := .Values.secrets.extraSecrets }}
+        # By index: a Secret name may hold dots, which a volume name may not.
+        - name: extra-{{ $i }}
           secret:
-            secretName: {{ . }}
+            secretName: {{ $name }}
             defaultMode: 0440
             # The pod starts before the Secret exists; the bot that needs it fails alone.
             optional: true

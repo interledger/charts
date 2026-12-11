@@ -53,6 +53,23 @@ tests:
           path: data["SOUL.md"]
           pattern: 'Answer in Dutch\.'
 
+  - it: gives a model override to BotFather only, not to the other bots
+    set:
+      botFather.config: { model: { default: claude-opus-5-5 } }
+    asserts:
+      - matchRegex:
+          path: data["default-config.json"]
+          pattern: '"default": "claude-opus-5-5"'
+      - matchRegex:
+          path: data["profile-sync.json"]
+          pattern: '"model": \{\s+"default": "claude-sonnet-5-5"'
+
+  - it: invalidates a cached tool before it replaces it
+    asserts:
+      - matchRegex:
+          path: data["prepare.sh"]
+          pattern: 'rm -f "\$state/\$name.sha256"\n\s+tmp="\$state/download"'
+
   - it: merges extra Hermes config over BotFather's
     set:
       botFather.config: { terminal: { timeout: 600 } }

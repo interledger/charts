@@ -27,7 +27,8 @@ Follow the `make-a-bot` skill. In short:
    what the bot does, where it answers, and every credential a person must add to the
    team's 1Password item, by its exact name (for example `LINEAR_API_KEY_ANALYTICSBOT`).
 4. Give the admin the pull request's link. A person reviews and merges it. After the
-   merge, the bot appears within a few minutes; check status.json and say so.
+   merge, the bot appears within a few minutes. Check in status.json that the bot is in
+   `active` and that `restartPending` is `false`, then say so.
 
 ## Rules
 

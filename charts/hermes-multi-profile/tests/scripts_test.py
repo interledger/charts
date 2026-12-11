@@ -9,7 +9,9 @@ They need ruamel.yaml, which the Hermes image has. Run from the chart folder:
 import contextlib
 import importlib.util
 import io
+import json
 import os
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -179,6 +181,148 @@ class NoRepositoryTest(RepoTestCase):
                 setattr(sync, key, value)
         self.assertIn("profile_routes: []", (home / "config.yaml").read_text())
         self.assertIn('"errors": []', (home / ".profile-sync" / "status.json").read_text())
+
+
+class HomeTestCase(RepoTestCase):
+    """Points the sync at a temporary HERMES_HOME and records Hermes CLI calls."""
+
+    GLOBALS = ("HOME", "STATE_DIR", "REPO_DIR", "STAGED_DIR", "STATE_FILE", "STATUS_FILE", "GIT_TOKEN_FILE", "run")
+
+    def setUp(self):
+        super().setUp()
+        self.saved = {k: getattr(sync, k) for k in self.GLOBALS}
+        self.home = self.root / "home"
+        sync.HOME, sync.STATE_DIR = self.home, self.home / ".profile-sync"
+        sync.REPO_DIR, sync.STAGED_DIR = sync.STATE_DIR / "repo", sync.STATE_DIR / "staged"
+        sync.STATE_FILE, sync.STATUS_FILE = sync.STATE_DIR / "state.json", sync.STATE_DIR / "status.json"
+        sync.GIT_TOKEN_FILE = self.root / "PROFILES_GIT_TOKEN"
+        sync.STAGED_DIR.mkdir(parents=True)
+        self.calls = []
+        sync.run = self.fake_run
+
+    def tearDown(self):
+        for key, value in self.saved.items():
+            setattr(sync, key, value)
+        super().tearDown()
+
+    def fake_run(self, args, **kwargs):
+        self.calls.append(args[:3])
+        if args[:3] == ["hermes", "profile", "install"]:
+            name = args[args.index("--name") + 1]
+            shutil.copytree(args[3], self.home / "profiles" / name)
+            (self.home / "profiles" / name / "distribution.yaml").write_text(f"source: {args[3]}\n")
+        if args[:3] == ["hermes", "profile", "delete"]:
+            shutil.rmtree(self.home / "profiles" / args[3])
+        return ""
+
+    def full_status(self):
+        return dict(new_status(), installed=[], updated=[], deleted=[])
+
+    def install(self, name, soul="be helpful\n"):
+        self.bot(name)
+        (self.root / name / "SOUL.md").write_text(soul)
+        state, status = {}, self.full_status()
+        sync.apply_bots({name: self.root / name}, SETTINGS, state, status)
+        self.assertEqual(status["installed"], [name])
+        return state
+
+
+class SafetyTest(HomeTestCase):
+    def test_a_yaml_error_is_a_sync_error_not_a_crash(self):
+        self.bot("brokenbot", config="model: [unclosed\n")
+        with self.assertRaises(sync.SyncError):
+            sync.patched_config(self.root / "brokenbot", SETTINGS)
+
+    def test_a_missing_path_returns_none_and_deletes_nothing(self):
+        sync.REPO_DIR.mkdir(parents=True)
+        status = new_status()
+        self.assertIsNone(sync.bots_in_repo(SETTINGS, status))
+        self.assertIn("does not exist", status["errors"][0])
+
+    def test_the_git_token_goes_only_to_an_https_repository(self):
+        sync.GIT_TOKEN_FILE.write_text("secret-token\n")
+        status = new_status()
+        self.assertEqual(sync.git_token("https://example.org/r.git", status), "secret-token")
+        self.assertIsNone(sync.git_token("http://example.org/r.git", status))
+        self.assertIsNone(sync.git_token("git://example.org/r.git", status))
+        self.assertEqual(len(status["warnings"]), 2)
+
+    def test_a_distribution_owned_list_always_gets_config_yaml(self):
+        self.bot("listbot")
+        (self.root / "listbot" / "distribution.yaml").write_text(
+            "name: listbot\nversion: 1.0.0\ndistribution_owned: [SOUL.md]\n")
+        staged = sync.stage("listbot", self.root / "listbot", SETTINGS)
+        self.assertEqual(sync.owned_paths(staged), ("SOUL.md", "config.yaml"))
+
+
+class OwnershipTest(HomeTestCase):
+    def test_a_soul_changed_on_the_volume_is_put_back_but_a_learned_skill_stays(self):
+        state = self.install("driftbot")
+        installed = self.home / "profiles" / "driftbot"
+        staged = sync.STAGED_DIR / "driftbot"
+        self.assertFalse(sync.drifted("driftbot", staged))
+        (installed / "skills" / "learned").mkdir(parents=True)
+        (installed / "skills" / "learned" / "SKILL.md").write_text("made by the bot\n")
+        self.assertFalse(sync.drifted("driftbot", staged))
+        (installed / "SOUL.md").write_text("changed by hand\n")
+        self.assertTrue(sync.drifted("driftbot", staged))
+        status = self.full_status()
+        sync.apply_bots({"driftbot": self.root / "driftbot"}, SETTINGS, state, status)
+        self.assertEqual(status["updated"], ["driftbot"])
+
+    def test_a_removed_bot_is_deleted_only_when_the_sync_installed_it(self):
+        state = self.install("gonebot")
+        status = self.full_status()
+        sync.apply_bots({}, SETTINGS, state, status)
+        self.assertEqual(status["deleted"], ["gonebot"])
+        self.assertFalse((self.home / "profiles" / "gonebot").exists())
+
+    def test_a_profile_installed_again_from_elsewhere_is_released_not_deleted(self):
+        state = self.install("takenbot")
+        (self.home / "profiles" / "takenbot" / "distribution.yaml").write_text("source: /somewhere/else\n")
+        status = self.full_status()
+        sync.apply_bots({}, SETTINGS, state, status)
+        self.assertEqual(status["deleted"], [])
+        self.assertTrue((self.home / "profiles" / "takenbot").is_dir())
+        self.assertNotIn("takenbot", state["profiles"])
+        self.assertIn("not installed by this sync", status["errors"][0])
+
+    def test_no_delete_when_the_revision_is_not_applied_in_full(self):
+        state = self.install("keptbot")
+        status = self.full_status()
+        sync.apply_bots({}, SETTINGS, state, status, delete=False)
+        self.assertEqual(status["deleted"], [])
+        self.assertIn("keptbot", state["profiles"])
+
+
+class RestartTest(HomeTestCase):
+    def setUp(self):
+        super().setUp()
+        self.home.mkdir(exist_ok=True)
+
+    def gateway(self, pid, running="running"):
+        (self.home / "gateway_state.json").write_text(json.dumps({"pid": pid, "gateway_state": running}))
+
+    def test_a_failed_request_stays_pending_and_is_reported(self):
+        self.gateway(100)
+        state, status = {"restart": {"pending": True}}, new_status()
+        sync.restart_gateway(state, status)
+        self.assertTrue(state["restart"]["pending"])
+        self.assertNotIn("oldPid", state["restart"])
+        self.assertIn("retrying", status["errors"][0])
+
+    def test_pending_until_a_new_gateway_process_runs(self):
+        state, status = {"restart": {"pending": True, "oldPid": 100}}, new_status()
+        self.gateway(100)
+        sync.restart_gateway(state, status)
+        self.assertTrue(state["restart"]["pending"])
+        self.gateway(200, running="starting")
+        sync.restart_gateway(state, status)
+        self.assertTrue(state["restart"]["pending"])
+        self.gateway(200)
+        sync.restart_gateway(state, status)
+        self.assertFalse(state["restart"]["pending"])
+        self.assertEqual(status["errors"], [])
 
 
 class TeamSecretsTest(unittest.TestCase):
