@@ -1,5 +1,11 @@
 # hermes-multi-profile
 
+## 0.2.0
+
+### Minor Changes
+
+- fabf502: Make `dm` optional in `botFather.admins`: the sync gets the ID of each admin's direct message with the app from Slack, and keeps it.
+
 ## 0.1.1
 
 ### Patch Changes

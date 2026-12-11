@@ -2,7 +2,7 @@ apiVersion: v2
 name: hermes-multi-profile
 description: One Hermes Agent per team that serves many bots (profiles) from git. The default profile, BotFather, creates and changes the other bots through pull requests to the team's profiles repository.
 type: application
-version: 0.1.1
+version: 0.2.0
 # renovate: datasource=docker depName=nousresearch/hermes-agent
 appVersion: "v0.22.5"
 
