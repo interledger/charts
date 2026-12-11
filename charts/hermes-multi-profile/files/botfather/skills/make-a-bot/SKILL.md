@@ -102,8 +102,10 @@ userChannels:                      # these people, only in these channels
   keeps the old routes and reports the error.
 - A bot that posts scheduled reports needs a `channels` route to that channel.
 - The team's Slack app must be invited to the channel.
-- Every user in a route must be allowed to use the app at all; if not, say so in the
-  pull request, because that list is in the deployment's values.
+- Every user in a route must be allowed to use the app at all, unless the deployment
+  allows every member of the workspace (see "This deployment" in your instructions).
+  If a user is not allowed, say so in the pull request, because that list is in the
+  deployment's values.
 
 ## 3. Open the pull request
 

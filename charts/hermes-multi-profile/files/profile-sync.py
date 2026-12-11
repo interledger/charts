@@ -396,7 +396,7 @@ def build_routes(bots, served, settings, status):
             return
         claimed[scope] = owner
         user = route.get("user_id")
-        if user and user not in allowed:
+        if user and user not in allowed and not slack.get("allowAllUsers"):
             status["warnings"].append(f"routes: {owner} routes {user}, who is not in slack.allowedUsers")
         parts = [owner] + [f"{k}={route[k]}" for k in ("user_id", "chat_id") if route.get(k)]
         routes.append({"name": " ".join(parts), "platform": "slack", "guild_id": workspace, **route})

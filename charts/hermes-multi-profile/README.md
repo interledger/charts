@@ -150,7 +150,10 @@ Hermes uses the route with the highest score. Every route carries the workspace 
 - The sync refuses a route set in which two bots claim the same channel, user, or user
   and channel. It keeps the last good routes and reports the error.
 - A route chooses a bot. It does not give access. `slack.allowedUsers` decides who may
-  use the Slack app at all.
+  use the Slack app at all. `slack.allowAllUsers: true` lets every member of the
+  workspace use it, for a bot that answers a whole channel. The routes still apply: a
+  message that matches no route gets `botFather.unrouted`, and BotFather answers only
+  its admins in their DMs.
 - A scheduled job has no sender. A bot that posts scheduled reports needs a `channels`
   route to that channel.
 
@@ -208,7 +211,7 @@ only.
 | `profiles.repository`, `.ref`, `.path` | The profiles repository. Empty runs BotFather alone, with no sync; bots installed before stay, without routes |
 | `profiles.syncInterval` | Seconds between syncs. `0` syncs only at pod start |
 | `model.provider`, `model.name` | The model of every bot that sets none. A full model ID |
-| `slack.enabled`, `.workspaceId`, `.allowedUsers` | The team's Slack app. Off by default; `workspaceId` is required when on |
+| `slack.enabled`, `.workspaceId`, `.allowedUsers`, `.allowAllUsers` | The team's Slack app. Off by default; `workspaceId` is required when on |
 | `botFather.admins` | `{ user }` entries, member IDs: the users who reach BotFather, in their DM with the app. An optional `dm` skips the lookup in Slack |
 | `botFather.unrouted` | `reject`, or the bot that answers unrouted messages. Never BotFather |
 | `botFather.extraInstructions`, `botFather.config` | Additions to BotFather's instructions and Hermes config |
@@ -231,5 +234,5 @@ The keys that the team's 1Password item must hold are listed in `values.yaml`, a
 - **Add a credential.** Add the field to the 1Password item. The operator restarts the
   pod.
 - **A bot does not answer in a channel.** Check that the Slack app is in the channel,
-  that the bot has a route to the channel, that the user is in `slack.allowedUsers`, and
+  that the bot has a route to the channel, that the user is in `slack.allowedUsers` (or `slack.allowAllUsers` is on), and
   that `status.json` has no route error.

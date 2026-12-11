@@ -104,6 +104,10 @@ spec:
             # team-secrets.py leaves the Slack tokens out.
             - name: SLACK_ALLOWED_USERS
               value: {{ .Values.slack.allowedUsers | quote }}
+            {{- if .Values.slack.allowAllUsers }}
+            - name: SLACK_ALLOW_ALL_USERS
+              value: "true"
+            {{- end }}
             - name: SLACK_BOT_TOKEN
               valueFrom:
                 secretKeyRef:

@@ -66,6 +66,10 @@ slack:
   # Slack member IDs (U...), comma-separated, that may talk to any bot. Hermes refuses
   # everyone when this is empty. Every user in a bot's routes.yaml must be here too.
   allowedUsers: ""
+  # Let every member of the workspace use the app, for bots that answer a whole channel.
+  # The routes still decide who gets which bot: a message that matches no route gets
+  # botFather.unrouted, and BotFather answers only its admins in their DMs.
+  allowAllUsers: false
 
 botFather:
   # Who may talk to BotFather, and where: only these users, only in their direct
