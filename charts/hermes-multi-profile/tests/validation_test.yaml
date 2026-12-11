@@ -1,0 +1,69 @@
+# What the chart refuses to render: a team that could not start, or whose admin bot
+# would answer everyone.
+suite: the chart renders alone, and refuses values that could not work
+templates:
+  - deployment.yaml
+  - configmap.yaml
+values:
+  - ../values.example.yaml
+
+tests:
+  - it: renders with the defaults alone, as BotFather without bots or Slack
+    template: deployment.yaml
+    set:
+      secrets.itemPath: ""
+      secrets.extraSecrets: []
+      profiles.repository: ""
+      slack.enabled: false
+      slack.workspaceId: ""
+      botFather.admins: []
+    asserts:
+      - isKind: { of: Deployment }
+      - lengthEqual: { path: spec.template.spec.containers, count: 1 }
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: team
+            secret: { secretName: RELEASE-NAME, defaultMode: 0440 }
+
+  - it: refuses a model alias, which Hermes would send to the provider unchanged
+    template: deployment.yaml
+    set:
+      model.name: sonnet
+    asserts:
+      - failedTemplate:
+          errorMessage: model.name "sonnet" is not a full Anthropic model ID (claude-...). Hermes passes it unchanged, so an alias fails every request.
+
+  - it: needs the Slack workspace, which every route carries
+    template: deployment.yaml
+    set:
+      slack.workspaceId: ""
+    asserts:
+      - failedTemplate:
+          errorMessage: "slack.workspaceId is required when slack.enabled: the workspace ID (T...). Every route carries it."
+
+  - it: refuses an admin without the DM, whose user route would beat every channel route
+    template: deployment.yaml
+    set:
+      botFather.admins: [{ user: U0000000001 }]
+    asserts:
+      - failedTemplate:
+          errorMessage: "botFather.admins: each entry needs `user` (U...) and `dm`, the ID (D...) of that user's direct message with the app."
+
+  - it: never sends unrouted messages to BotFather
+    template: deployment.yaml
+    set:
+      botFather.unrouted: default
+    asserts:
+      - failedTemplate:
+          errorMessage: "botFather.unrouted cannot be BotFather: unrouted messages would reach the admin bot. Use `reject` or a bot's name."
+
+  - it: needs no Slack settings when Slack is off
+    template: deployment.yaml
+    set:
+      slack.enabled: false
+      slack.workspaceId: ""
+      botFather.admins: []
+    asserts:
+      - isKind:
+          of: Deployment

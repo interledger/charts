@@ -1,0 +1,123 @@
+{{- $model := dict "provider" .Values.model.provider "default" .Values.model.name -}}
+{{- $secretsCommand := dict "command" (dict "enabled" true "command" (include "hmp.secretsCommand" .) "override_existing" true) -}}
+{{- $botfather := dict
+      "model" (deepCopy $model)
+      "secrets" $secretsCommand
+      "terminal" (dict "backend" "local" "cwd" "/opt/data/workspace" "timeout" 180)
+      "platform_toolsets" (dict "slack" (list "hermes-slack"))
+-}}
+{{- $botfather = mustMergeOverwrite $botfather (deepCopy .Values.botFather.config) -}}
+{{- $unrouted := .Values.botFather.unrouted -}}
+{{- if eq $unrouted "reject" }}{{ $unrouted = include "hmp.unroutedProfile" . }}{{ end -}}
+{{- $sync := dict
+      "repository" .Values.profiles.repository
+      "ref" .Values.profiles.ref
+      "path" .Values.profiles.path
+      "interval" .Values.profiles.syncInterval
+      "model" $model
+      "secretsCommand" (include "hmp.secretsCommand" .)
+      "defaultConfigFile" "/config/default-config.json"
+      "unrouted" $unrouted
+      "unroutedProfile" (include "hmp.unroutedProfile" .)
+      "admins" .Values.botFather.admins
+      "slack" (dict
+        "enabled" .Values.slack.enabled
+        "workspaceId" .Values.slack.workspaceId
+        "allowedUsers" (compact (splitList "," (.Values.slack.allowedUsers | replace " " ""))))
+-}}
+{{- $bin := "/opt/data/.local/bin" -}}
+{{- $libexec := "/opt/data/.local/libexec" -}}
+# The files the pod starts from. Hermes writes to its home at runtime, so `prepare`
+# copies these onto the volume at each start instead of mounting them: git (this chart)
+# wins over a change made at runtime.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "hmp.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "hmp.labels" . | nindent 4 }}
+data:
+  # Hermes' managed scope, mounted read-only at /etc/hermes. No profile can change it.
+  managed-config.yaml: |
+    {{- toYaml .Values.managed.config | nindent 4 }}
+  # BotFather's config.yaml. profile-sync adds gateway.profile_routes and writes it.
+  default-config.json: |
+    {{- toPrettyJson $botfather | nindent 4 }}
+  profile-sync.json: |
+    {{- toPrettyJson $sync | nindent 4 }}
+  profile-sync.py: |
+    {{- .Files.Get "files/profile-sync.py" | nindent 4 }}
+  team-secrets.py: |
+    {{- .Files.Get "files/team-secrets.py" | nindent 4 }}
+  SOUL.md: |
+    {{- .Files.Get "files/botfather/SOUL.md" | replace "$PROFILES_REPOSITORY" (.Values.profiles.repository | default "(none: the deployment sets no profiles repository yet)") | replace "$PROFILES_REF" .Values.profiles.ref | replace "$PROFILES_PATH" .Values.profiles.path | nindent 4 }}
+    {{- with .Values.botFather.extraInstructions }}
+    {{- . | nindent 4 }}
+    {{- end }}
+  make-a-bot.md: |
+    {{- .Files.Get "files/botfather/skills/make-a-bot/SKILL.md" | nindent 4 }}
+  # BotFather pushes branches of the profiles repository and opens pull requests with
+  # gh, which reads BOTFATHER_GITHUB_TOKEN from its file at each call.
+  gitconfig: |
+    [user]
+    	name = {{ .Values.git.authorName }}
+    	email = {{ .Values.git.authorEmail }}
+    [credential "https://github.com"]
+    	helper =
+    	helper = !{{ $bin }}/gh auth git-credential
+  prepare.sh: |
+    #!/bin/sh
+    set -eu
+    home=/opt/data
+    bin={{ $bin }}
+    libexec={{ $libexec }}
+    state="$home/.local/share/hermes-multi-profile"
+    mkdir -p "$bin" "$libexec" "$state" "$home/.config/git" "$home/home" \
+      "$home/workspace" "$home/profiles" "$home/skills/botfather/make-a-bot"
+
+    cp /config/SOUL.md "$home/SOUL.md"
+    cp /config/make-a-bot.md "$home/skills/botfather/make-a-bot/SKILL.md"
+    cp /config/gitconfig "$home/.config/git/config"
+
+    install_tool() {
+      name="$1"; url="$2"; sha256="$3"; member="$4"
+      if [ -x "$libexec/$name" ] && [ "$(cat "$state/$name.sha256" 2>/dev/null)" = "$sha256" ]; then
+        return 0
+      fi
+      echo "installing $name from $url"
+      # Drop the marker first: a replacement cut off half-way must not pass as done.
+      rm -f "$state/$name.sha256"
+      tmp="$state/download"
+      rm -rf "$tmp" && mkdir -p "$tmp"
+      curl -fsSL --retry 3 -o "$tmp/download" "$url"
+      echo "$sha256  $tmp/download" | sha256sum -c -
+      if [ -n "$member" ]; then
+        tar -xzf "$tmp/download" -C "$tmp" "$member"
+        mv "$tmp/$member" "$libexec/$name"
+      else
+        mv "$tmp/download" "$libexec/$name"
+      fi
+      chmod 0755 "$libexec/$name"
+      echo "$sha256" > "$state/$name.sha256"
+      rm -rf "$tmp"
+    }
+    {{- range .Values.tools }}
+    install_tool {{ .name | quote }} {{ .url | quote }} {{ .sha256 | quote }} {{ .archivePath | default "" | quote }}
+    {{- if eq .name "gh" }}
+    # Hermes strips GH_TOKEN and GITHUB_TOKEN from every command it runs. The wrapper
+    # reads BotFather's token from its file at each call instead.
+    cat > "$bin/gh" <<'WRAPPER'
+    #!/bin/sh
+    token=/var/run/secrets/team/BOTFATHER_GITHUB_TOKEN
+    if [ -s "$token" ]; then
+      GH_TOKEN="$(cat "$token")"
+      export GH_TOKEN
+    fi
+    exec {{ $libexec }}/gh "$@"
+    WRAPPER
+    chmod 0755 "$bin/gh"
+    {{- else }}
+    ln -sf "$libexec/{{ .name }}" "$bin/{{ .name }}"
+    {{- end }}
+    {{- end }}

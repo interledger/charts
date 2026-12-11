@@ -1,0 +1,55 @@
+# The Hermes pod's network: nothing in, and out only to DNS, the internet and its
+# neighbours.
+suite: the pod reaches the internet and its neighbours, nothing private
+templates:
+  - networkpolicy.yaml
+values:
+  - ../values.example.yaml
+
+tests:
+  - it: admits nothing, and selects only this release's pod
+    asserts:
+      - equal: { path: spec.policyTypes, value: [Ingress, Egress] }
+      - notExists: { path: spec.ingress }
+      - equal:
+          path: spec.podSelector.matchLabels
+          value: { app.kubernetes.io/name: hermes-multi-profile, app.kubernetes.io/instance: RELEASE-NAME }
+
+  - it: keeps the VPC and the metadata server out of "the internet"
+    asserts:
+      - contains:
+          path: spec.egress
+          content:
+            to:
+              - ipBlock:
+                  cidr: 0.0.0.0/0
+                  except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16]
+
+  - it: reaches the MCP servers in its own namespace
+    asserts:
+      - contains:
+          path: spec.egress
+          content: { to: [{ podSelector: {} }] }
+
+  - it: can be kept from its neighbours
+    set:
+      networkPolicy.allowSameNamespace: false
+    asserts:
+      - notContains:
+          path: spec.egress
+          content: { to: [{ podSelector: {} }] }
+
+  - it: adds the deployment's extra rules
+    set:
+      networkPolicy.extraEgress:
+        - to: [{ ipBlock: { cidr: 203.0.113.0/24 } }]
+    asserts:
+      - contains:
+          path: spec.egress
+          content: { to: [{ ipBlock: { cidr: 203.0.113.0/24 } }] }
+
+  - it: can be left to the namespace
+    set:
+      networkPolicy.enabled: false
+    asserts:
+      - hasDocuments: { count: 0 }

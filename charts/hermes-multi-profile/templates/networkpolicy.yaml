@@ -1,0 +1,46 @@
+{{- if .Values.networkPolicy.enabled }}
+# The Hermes pod's network. Nothing reaches it: Slack runs in Socket Mode, an outbound
+# connection, and the API server listens on 127.0.0.1 only. Out: DNS, the internet
+# without private ranges and the metadata server, and the pods next to it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "hmp.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "hmp.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "hmp.selectorLabels" . | nindent 6 }}
+  policyTypes:
+    - Ingress
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    # The model API, Slack, GitHub and tool downloads.
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              {{- include "hmp.internetExcept" . | nindent 14 }}
+    {{- if .Values.networkPolicy.allowSameNamespace }}
+    # The MCP servers next to Hermes. Each one's own policy decides whom it admits.
+    - to:
+        - podSelector: {}
+    {{- end }}
+    {{- with .Values.networkPolicy.extraEgress }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+{{- end }}

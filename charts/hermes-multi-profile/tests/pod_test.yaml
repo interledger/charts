@@ -1,0 +1,74 @@
+# The pod: what it runs as, what it holds, and the containers that keep the bots in
+# step with git.
+suite: one unprivileged pod serves every bot
+templates:
+  - deployment.yaml
+  - configmap.yaml
+values:
+  - ../values.example.yaml
+
+tests:
+  - it: runs as the image's non-root user on a read-only root, with no API token
+    template: deployment.yaml
+    asserts:
+      - equal: { path: spec.template.spec.automountServiceAccountToken, value: false }
+      - equal: { path: spec.template.spec.securityContext.runAsNonRoot, value: true }
+      - equal: { path: spec.template.spec.securityContext.runAsUser, value: 10000 }
+      - equal: { path: 'spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem', value: true }
+      - equal: { path: 'spec.template.spec.containers[1].securityContext.readOnlyRootFilesystem', value: true }
+      - equal: { path: 'spec.template.spec.initContainers[1].securityContext.capabilities.drop', value: [ALL] }
+
+  - it: keeps one replica, replaced not rolled, because the volume is ReadWriteOnce
+    template: deployment.yaml
+    asserts:
+      - equal: { path: spec.replicas, value: 1 }
+      - equal: { path: spec.strategy.type, value: Recreate }
+
+  - it: syncs the bots before the gateway starts, and then on an interval
+    template: deployment.yaml
+    asserts:
+      - equal: { path: 'spec.template.spec.initContainers[0].name', value: prepare }
+      - equal: { path: 'spec.template.spec.initContainers[1].name', value: sync }
+      - equal:
+          path: 'spec.template.spec.initContainers[1].command'
+          value: ["/opt/hermes/.venv/bin/python", "-I", "/config/profile-sync.py"]
+      - equal: { path: 'spec.template.spec.containers[0].name', value: hermes }
+      - equal: { path: 'spec.template.spec.containers[0].args', value: [gateway, run] }
+      - equal:
+          path: 'spec.template.spec.containers[1].command'
+          value: ["/opt/hermes/.venv/bin/python", "-I", "/config/profile-sync.py", "--loop"]
+
+  - it: syncs only at start when the interval is 0
+    template: deployment.yaml
+    set:
+      profiles.syncInterval: 0
+    asserts:
+      - lengthEqual: { path: spec.template.spec.containers, count: 1 }
+      - equal: { path: 'spec.template.spec.initContainers[1].name', value: sync }
+
+  - it: fixes the managed scope in the pod spec and mounts it read-only
+    template: deployment.yaml
+    asserts:
+      - contains:
+          path: 'spec.template.spec.containers[0].env'
+          content: { name: HERMES_MANAGED_DIR, value: /etc/hermes }
+      - contains:
+          path: 'spec.template.spec.containers[1].env'
+          content: { name: HERMES_MANAGED_DIR, value: /etc/hermes }
+      - contains:
+          path: 'spec.template.spec.containers[0].volumeMounts'
+          content: { name: managed, mountPath: /etc/hermes, readOnly: true }
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: managed
+            configMap:
+              name: RELEASE-NAME
+              items:
+                - { key: managed-config.yaml, path: config.yaml }
+
+  - it: restarts when the chart's files change
+    template: deployment.yaml
+    asserts:
+      - exists:
+          path: spec.template.metadata.annotations["checksum/config"]
