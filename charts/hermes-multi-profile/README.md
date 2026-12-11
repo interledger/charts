@@ -141,7 +141,10 @@ Hermes uses the route with the highest score. Every route carries the workspace 
 (`slack.workspaceId`), because Slack member IDs are unique only in one workspace.
 
 - An admin route names the DM, not only the user. A route on the user alone would beat
-  every channel route, and the admin would get BotFather in every channel.
+  every channel route, and the admin would get BotFather in every channel. The values
+  need only the admin's member ID: the sync gets the DM's ID once from Slack
+  (`conversations.open`) and keeps it in its state file. Until it has the ID, the admin
+  gets no route, and `status.json` shows the error.
 - The last route makes the chart fail closed. Without it, a message that matches no
   route goes to the default profile, which is BotFather.
 - The sync refuses a route set in which two bots claim the same channel, user, or user
@@ -198,7 +201,7 @@ only.
 | `profiles.syncInterval` | Seconds between syncs. `0` syncs only at pod start |
 | `model.provider`, `model.name` | The model of every bot that sets none. A full model ID |
 | `slack.enabled`, `.workspaceId`, `.allowedUsers` | The team's Slack app. Off by default; `workspaceId` is required when on |
-| `botFather.admins` | `{ user, dm }` pairs: the users who reach BotFather, in their DM with the app |
+| `botFather.admins` | `{ user }` entries, member IDs: the users who reach BotFather, in their DM with the app. An optional `dm` skips the lookup in Slack |
 | `botFather.unrouted` | `reject`, or the bot that answers unrouted messages. Never BotFather |
 | `botFather.extraInstructions`, `botFather.config` | Additions to BotFather's instructions and Hermes config |
 | `apiServer.enabled` | Hermes' HTTP API on 127.0.0.1, for tests. A bot answers at `/p/<bot>/v1/...` with `API_SERVER_KEY_<BOT>` |

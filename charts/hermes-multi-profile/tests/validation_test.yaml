@@ -42,13 +42,28 @@ tests:
       - failedTemplate:
           errorMessage: "slack.workspaceId is required when slack.enabled: the workspace ID (T...). Every route carries it."
 
-  - it: refuses an admin without the DM, whose user route would beat every channel route
+  - it: accepts an admin without the DM, which the sync gets from Slack
     template: deployment.yaml
     set:
-      botFather.admins: [{ user: U0000000001 }]
+      botFather.admins: [{ user: U0000000001 }, { user: W0000000002 }]
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: refuses an admin that is not a member ID
+    template: deployment.yaml
+    set:
+      botFather.admins: [{ user: stephan, dm: D0000000001 }]
     asserts:
       - failedTemplate:
-          errorMessage: "botFather.admins: each entry needs `user` (U...) and `dm`, the ID (D...) of that user's direct message with the app."
+          errorMessage: "botFather.admins: each entry needs `user`, a member ID (U... or W...). `dm`, the ID (D...) of that user's direct message with the app, is optional."
+
+  - it: refuses a DM that is not a DM ID
+    template: deployment.yaml
+    set:
+      botFather.admins: [{ user: U0000000001, dm: C0000000001 }]
+    asserts:
+      - failedTemplate:
+          errorMessage: "botFather.admins: each entry needs `user`, a member ID (U... or W...). `dm`, the ID (D...) of that user's direct message with the app, is optional."
 
   - it: never sends unrouted messages to BotFather
     template: deployment.yaml

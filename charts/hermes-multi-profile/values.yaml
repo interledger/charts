@@ -69,10 +69,12 @@ slack:
 
 botFather:
   # Who may talk to BotFather, and where: only these users, only in their direct
-  # message with the team's Slack app. `dm` is the DM's channel ID (D...); it exists
-  # after the first message. A user route without the DM would beat every channel route.
+  # message with the team's Slack app. `user` is the member ID (U...). `dm`, the DM's
+  # channel ID (D...), is optional: without it, the sync gets it once from Slack
+  # (conversations.open, with SLACK_BOT_TOKEN). The route always names the DM: a user
+  # route without the DM would beat every channel route.
   admins: []
-  #  - { user: U0123456789, dm: D0123456789 }
+  #  - { user: U0123456789 }
   # What happens to a Slack message that matches no route: `reject`, or the name of a
   # bot that answers it. Never BotFather: an unrouted message would otherwise reach the
   # default profile.

@@ -11,6 +11,6 @@ slack:
   allowedUsers: U0000000001,U0000000002
 botFather:
   admins:
-    - { user: U0000000001, dm: D0000000001 }
+    - { user: U0000000001 }
 git:
   authorEmail: botfather@example.org

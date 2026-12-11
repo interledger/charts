@@ -11,8 +11,8 @@ Runs once in the `sync` init container, then every `profiles.syncInterval` secon
 3. `hermes profile delete` every bot this sync installed that the repository no longer
    has. Profiles made by hand are never touched.
 4. Write the default profile's config.yaml: the chart's BotFather config plus
-   `gateway.profile_routes`, built from the admins, every bot's routes.yaml and the
-   catch-all route. The gateway reads its routes only when it starts, so when they
+   `gateway.profile_routes`, built from the admins (with the DM IDs that Slack gives
+   for them), every bot's routes.yaml and the catch-all route. The gateway reads its routes only when it starts, so when they
    change, the sync asks it to restart over its control socket (`pause-for-update`):
    it finishes running turns (agent.restart_drain_timeout), exits, and its supervisor
    starts it again.
@@ -33,6 +33,8 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.parse
+import urllib.request
 from pathlib import Path
 
 from ruamel.yaml import YAML
@@ -46,6 +48,8 @@ STATE_FILE = STATE_DIR / "state.json"
 STATUS_FILE = STATE_DIR / "status.json"
 SETTINGS_FILE = Path(os.environ.get("PROFILE_SYNC_SETTINGS", "/config/profile-sync.json"))
 GIT_TOKEN_FILE = Path(os.environ.get("PROFILES_GIT_TOKEN_FILE", "/var/run/secrets/team/PROFILES_GIT_TOKEN"))
+SLACK_TOKEN_FILE = Path(os.environ.get("SLACK_BOT_TOKEN_FILE", "/var/run/secrets/team/SLACK_BOT_TOKEN"))
+SLACK_API = os.environ.get("SLACK_API", "https://slack.com/api")
 
 # Hermes' own rule for a profile name, plus the names this chart reserves.
 PROFILE_NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
@@ -460,6 +464,53 @@ def restart_gateway(state, status):
         status["errors"].append(f"the routes changed, but the gateway restart failed; retrying: {exc}")
 
 
+# --- admins ---------------------------------------------------------------------------
+
+
+def open_dm(user, token):
+    """The ID of the direct message between the app and a user. conversations.open
+    returns the DM that exists, or opens one; it sends no message."""
+    request = urllib.request.Request(
+        f"{SLACK_API}/conversations.open", data=urllib.parse.urlencode({"users": user}).encode(),
+        headers={"Authorization": f"Bearer {token}"})
+    try:
+        with urllib.request.urlopen(request, timeout=15) as response:
+            answer = json.loads(response.read() or b"{}")
+    except (OSError, ValueError) as exc:
+        raise SyncError(f"conversations.open: {exc}") from exc
+    channel = (answer.get("channel") or {}).get("id") if answer.get("ok") else None
+    if not channel:
+        raise SyncError(f"conversations.open: {answer.get('error', 'no channel in the answer')}")
+    return channel
+
+
+def resolve_admins(settings, state, status):
+    """The admins, each with the ID of their DM with the app. An admin without `dm` in
+    the values gets it from Slack once; the state file keeps it. An admin whose DM is
+    not known yet gets no route in this pass, so their messages are rejected, never
+    routed to a bot."""
+    if not settings["slack"]["enabled"]:
+        return []
+    known = state.setdefault("adminDms", {})
+    token = None
+    admins = []
+    for admin in settings["admins"]:
+        user, dm = admin["user"], admin.get("dm") or known.get(admin["user"])
+        if not dm:
+            try:
+                if token is None:
+                    token = SLACK_TOKEN_FILE.read_text(encoding="utf-8").strip() if SLACK_TOKEN_FILE.is_file() else ""
+                if not token:
+                    raise SyncError("SLACK_BOT_TOKEN is not in the team's Secret")
+                dm = known[user] = open_dm(user, token)
+                log(f"the DM of admin {user} is {dm}")
+            except SyncError as exc:
+                status["errors"].append(f"botFather.admins: no DM for {user} yet, retrying: {exc}")
+                continue
+        admins.append({"user": user, "dm": dm})
+    return admins
+
+
 # --- one pass ------------------------------------------------------------------------
 
 
@@ -468,6 +519,7 @@ def sync_once(settings, first_pass):
     state = read_json(STATE_FILE, {})
     status = {"time": now(), "repository": settings["repository"], "ref": settings["ref"],
               "commit": None, "installed": [], "updated": [], "deleted": [], "errors": [], "warnings": []}
+    settings = dict(settings, admins=resolve_admins(settings, state, status))
     if not settings["repository"]:
         # No profiles repository: BotFather alone, with no bot routes. Bots that an
         # earlier repository installed stay, with their memory: clearing the setting

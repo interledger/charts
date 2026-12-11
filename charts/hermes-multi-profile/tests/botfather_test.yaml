@@ -20,7 +20,7 @@ tests:
     asserts:
       - matchRegex:
           path: data["profile-sync.json"]
-          pattern: '"admins": \[\s+\{\s+"dm": "D0000000001",\s+"user": "U0000000001"'
+          pattern: '"admins": \[\s+\{\s+"user": "U0000000001"\s+\}'
       - matchRegex:
           path: data["profile-sync.json"]
           pattern: '"unrouted": "unrouted-reject"'
