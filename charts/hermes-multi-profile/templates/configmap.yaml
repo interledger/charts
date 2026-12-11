@@ -23,7 +23,8 @@
       "slack" (dict
         "enabled" .Values.slack.enabled
         "workspaceId" .Values.slack.workspaceId
-        "allowedUsers" (compact (splitList "," (.Values.slack.allowedUsers | replace " " ""))))
+        "allowedUsers" (compact (splitList "," (.Values.slack.allowedUsers | replace " " "")))
+        "allowAllUsers" .Values.slack.allowAllUsers)
 -}}
 {{- $bin := "/opt/data/.local/bin" -}}
 {{- $libexec := "/opt/data/.local/libexec" -}}

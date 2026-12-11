@@ -141,9 +141,14 @@ What BotFather knows about this deployment, appended to its instructions.
 {{- end }}
 - Admins, who may talk to you (Slack member IDs; mention one as `<@ID>`):
 {{- range .Values.botFather.admins }} `{{ .user }}`{{ end }}{{ if not .Values.botFather.admins }} none{{ end }}.
+{{- if .Values.slack.allowAllUsers }}
+- Every member of the Slack workspace may use the team's Slack app. The routes decide
+  which bot answers whom.
+{{- else }}
 - Users allowed to use the team's Slack app, and so the only users a bot's routes can
   serve:{{ range $allowed }} `{{ . }}`{{ end }}{{ if not $allowed }} none{{ end }}.
   To allow another user, the deployment's `slack.allowedUsers` value must change: say
   so in the pull request.
+{{- end }}
 - Bots answer with the model `{{ .Values.model.name }}` unless their config.yaml names another.
 {{- end -}}

@@ -57,6 +57,17 @@ tests:
           path: data["SOUL.md"]
           pattern: 'serve: `U0000000001` `U0000000002`\.'
 
+  - it: tells BotFather when every workspace member may use the app
+    set:
+      slack.allowAllUsers: true
+    asserts:
+      - matchRegex:
+          path: data["SOUL.md"]
+          pattern: 'Every member of the Slack workspace may use the team.s Slack app\.'
+      - notMatchRegex:
+          path: data["SOUL.md"]
+          pattern: 'Users allowed to use'
+
   - it: says so when no user is allowed
     set:
       slack.allowedUsers: ""

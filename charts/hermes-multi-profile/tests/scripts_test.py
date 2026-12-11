@@ -110,6 +110,13 @@ class RoutesTest(RepoTestCase):
         self.assertIsNotNone(sync.build_routes(bots, {"a"}, SETTINGS, status))
         self.assertIn("U0STRANGER", status["warnings"][0])
 
+    def test_no_allowlist_warning_when_every_user_is_allowed(self):
+        bots = {"a": self.bot("a", 'users: ["U0STRANGER"]\n')}
+        settings = dict(SETTINGS, slack=dict(SETTINGS["slack"], allowAllUsers=True))
+        status = new_status()
+        self.assertIsNotNone(sync.build_routes(bots, {"a"}, settings, status))
+        self.assertEqual(status["warnings"], [])
+
     def test_a_bot_that_is_not_installed_gets_no_routes(self):
         bots = {"a": self.bot("a", 'channels: ["C0A"]\n')}
         routes = sync.build_routes(bots, set(), SETTINGS, new_status())
