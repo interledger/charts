@@ -201,6 +201,11 @@ A person reviews and merges the pull request. The sync installs the bot. BotFath
 uses `BOTFATHER_GITHUB_TOKEN`. Give that token write access to the profiles repository
 only.
 
+With `botFather.pullRequests: false`, BotFather shows the admin the change, and after
+the admin agrees, commits it to `profiles.ref` and pushes. Use it for a team that lets
+BotFather maintain its profiles repository. The token must be allowed to push to that
+branch.
+
 ## Values
 
 | Value | Meaning |
@@ -214,6 +219,7 @@ only.
 | `slack.enabled`, `.workspaceId`, `.allowedUsers`, `.allowAllUsers` | The team's Slack app. Off by default; `workspaceId` is required when on |
 | `botFather.admins` | `{ user }` entries, member IDs: the users who reach BotFather, in their DM with the app. An optional `dm` skips the lookup in Slack |
 | `botFather.unrouted` | `reject`, or the bot that answers unrouted messages. Never BotFather |
+| `botFather.pullRequests` | `true`: BotFather opens pull requests. `false`: it pushes to `profiles.ref` after the admin agrees |
 | `botFather.extraInstructions`, `botFather.config` | Additions to BotFather's instructions and Hermes config |
 | `apiServer.enabled` | Hermes' HTTP API on 127.0.0.1, for tests. A bot answers at `/p/<bot>/v1/...` with `API_SERVER_KEY_<BOT>` |
 | `managed.config` | Hermes settings that no bot can change |

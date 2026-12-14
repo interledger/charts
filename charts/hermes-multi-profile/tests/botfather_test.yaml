@@ -45,6 +45,32 @@ tests:
           path: data["make-a-bot.md"]
           pattern: 'name: make-a-bot'
 
+  - it: has BotFather open pull requests by default
+    asserts:
+      - matchRegex:
+          path: data["SOUL.md"]
+          pattern: 'do not push to the default branch'
+      - matchRegex:
+          path: data["make-a-bot.md"]
+          pattern: 'gh pr create --fill --base "\$PROFILES_REF"'
+
+  - it: lets BotFather push to the profiles branch when pull requests are off
+    set:
+      botFather.pullRequests: false
+    asserts:
+      - matchRegex:
+          path: data["SOUL.md"]
+          pattern: 'Push only to main of the profiles\s+repository, and only what the admin agreed to\.'
+      - notMatchRegex:
+          path: data["SOUL.md"]
+          pattern: 'gh pr create|do not push to the default branch'
+      - matchRegex:
+          path: data["make-a-bot.md"]
+          pattern: 'git push origin HEAD:"\$PROFILES_REF"'
+      - notMatchRegex:
+          path: data["make-a-bot.md"]
+          pattern: 'gh pr create|git checkout -b'
+
   - it: tells BotFather who its admins and allowed users are
     set:
       slack.allowedUsers: "U0000000001, U0000000002"

@@ -83,6 +83,11 @@ botFather:
   # bot that answers it. Never BotFather: an unrouted message would otherwise reach the
   # default profile.
   unrouted: reject
+  # true: BotFather pushes a branch and opens a pull request, which a person merges.
+  # false: BotFather commits to `profiles.ref` and pushes, after the admin agrees in the
+  # DM. Use it when BotFather maintains the profiles repository. BOTFATHER_GITHUB_TOKEN
+  # must then be allowed to push to that branch.
+  pullRequests: true
   # Appended to BotFather's instructions (files/botfather/SOUL.md), after the facts the
   # chart adds itself (release, admins, allowed users). Describe the team here: what it
   # does, its repositories and channels, the systems its bots may need.

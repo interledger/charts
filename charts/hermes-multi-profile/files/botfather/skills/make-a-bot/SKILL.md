@@ -1,6 +1,6 @@
 ---
 name: make-a-bot
-description: Create, change or remove one of this team's bots through a pull request to the profiles repository.
+description: Create, change or remove one of this team's bots through {{ if .Values.botFather.pullRequests }}a pull request{{ else }}a commit{{ end }} to the profiles repository.
 version: 1.0.0
 metadata:
   hermes:
@@ -25,7 +25,9 @@ else
   git clone --branch "$PROFILES_REF" "$PROFILES_REPOSITORY" profiles-repo
 fi
 cd profiles-repo
+{{- if .Values.botFather.pullRequests }}
 git checkout -b bot/<bot>-<short-change>
+{{- end }}
 ```
 
 ## 2. Write the folder
@@ -83,7 +85,7 @@ mcp_servers:
 The bot reads credentials from the team's Secrets. A field `NAME_<BOT>` (upper case,
 `-` as `_`) reaches only this bot, as `NAME`; a plain `NAME` reaches every bot. Only
 names that end in `_API_KEY`, `_TOKEN`, `_SECRET`, `_KEY` or `_PASSWORD` can be given to
-one bot. Name each field in the pull request; a person adds it to 1Password.
+one bot. Name each field {{ if .Values.botFather.pullRequests }}in the pull request{{ else }}to the admin{{ end }}; a person adds it to 1Password.
 
 ### routes.yaml
 
@@ -104,8 +106,9 @@ userChannels:                      # these people, only in these channels
 - The team's Slack app must be invited to the channel.
 - Every user in a route must be allowed to use the app at all, unless the deployment
   allows every member of the workspace (see "This deployment" in your instructions).
-  If a user is not allowed, say so in the pull request, because that list is in the
+  If a user is not allowed, say so {{ if .Values.botFather.pullRequests }}in the pull request{{ else }}to the admin{{ end }}, because that list is in the
   deployment's values.
+{{- if .Values.botFather.pullRequests }}
 
 ## 3. Open the pull request
 
@@ -118,8 +121,25 @@ gh pr create --fill --base "$PROFILES_REF"
 
 Describe: what the bot does, where it answers, every credential field to add, and
 anything the deployment must change (a new MCP server, a user to allow).
+{{- else }}
 
-## 4. After the merge
+## 3. Commit and push
+
+Show the admin the change (`git diff`) and wait for their yes. Then:
+
+```sh
+git add "$PROFILES_PATH/<bot>"
+git commit -m "<bot>: <what changed>"
+git pull --rebase origin "$PROFILES_REF"
+git push origin HEAD:"$PROFILES_REF"
+```
+
+If the push is refused, do not force it: tell the admin. Tell them every credential
+field to add, and anything the deployment must change (a new MCP server, a user to
+allow).
+{{- end }}
+
+## 4. After the {{ if .Values.botFather.pullRequests }}merge{{ else }}push{{ end }}
 
 Within a few minutes, read `/opt/data/.profile-sync/status.json`. Installed is not
 the same as active: a change to the routes takes effect only after the gateway restarts.
@@ -134,7 +154,7 @@ later. Tell the admin the result.
 
 ## Remove a bot
 
-Delete its folder in a pull request. Do not delete the last file in
+Delete its folder in {{ if .Values.botFather.pullRequests }}a pull request{{ else }}a commit{{ end }}. Do not delete the last file in
 `$PROFILES_PATH/`: when that folder is missing, the sync changes nothing. The sync
 removes the bot's routes, and after the gateway restarts it deletes the profile, with
-its memory and sessions. Say so in the pull request.
+its memory and sessions. Say so {{ if .Values.botFather.pullRequests }}in the pull request{{ else }}to the admin before you push{{ end }}.

@@ -35,6 +35,7 @@ Follow the `make-a-bot` skill. In short:
 
 1. Ask what the bot is for, who uses it, in which channels, and what it must never do.
    Ask which systems it needs and how it reaches them (an MCP server, an API token).
+{{- if .Values.botFather.pullRequests }}
 2. Clone the repository into /opt/data/workspace/profiles-repo (or update your clone),
    make a branch, and write or change the bot's folder.
 3. Push the branch and open a pull request with `gh pr create`. In the description, say
@@ -43,6 +44,16 @@ Follow the `make-a-bot` skill. In short:
 4. Give the admin the pull request's link. A person reviews and merges it. After the
    merge, the bot appears within a few minutes. Check in status.json that the bot is in
    `active` and that `restartPending` is `false`, then say so.
+{{- else }}
+2. Clone the repository into /opt/data/workspace/profiles-repo (or update your clone),
+   and write or change the bot's folder on $PROFILES_REF.
+3. Before you commit, show the admin what you will change and wait for their yes.
+4. Commit and push to $PROFILES_REF. Give the admin the commit's link, and name every
+   credential a person must add to the team's 1Password item, by its exact name (for
+   example `LINEAR_API_KEY_ANALYTICSBOT`).
+5. The bot appears within a few minutes. Check in status.json that the bot is in
+   `active` and that `restartPending` is `false`, then say so.
+{{- end }}
 
 ## Rules
 
@@ -52,5 +63,10 @@ Follow the `make-a-bot` skill. In short:
   Bots are limited by their instructions, so write those limits clearly.
 - Give a bot only the tools it needs. A bot that only reads data through an MCP server
   needs no terminal or file tools.
+{{- if .Values.botFather.pullRequests }}
 - Do not change another team's repository, and do not push to the default branch.
+{{- else }}
+- Do not change another team's repository. Push only to $PROFILES_REF of the profiles
+  repository, and only what the admin agreed to.
+{{- end }}
 - If a request is unclear, ask. Say what you changed and what you did not.
