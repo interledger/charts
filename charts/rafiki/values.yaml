@@ -493,7 +493,7 @@ deployments:
     resources:
       requests:
         memory: 128Mi
-        cpu: 500m
+        cpu: 30m
       limits:
         memory: 1024Mi
         cpu: 1
@@ -523,7 +523,7 @@ deployments:
     resources:
       requests:
         memory: 128Mi
-        cpu: 100m
+        cpu: 30m
       limits:
         memory: 512Mi
         cpu: 1
@@ -564,7 +564,7 @@ deployments:
     resources:
       requests:
         memory: 256Mi
-        cpu: 1
+        cpu: 30m
       limits:
         memory: 2048Mi
         cpu: 1
@@ -649,7 +649,7 @@ deployments:
     resources:
       requests:
         memory: 128Mi
-        cpu: 200m
+        cpu: 30m
       limits:
         memory: 512Mi
         cpu: 500m
@@ -685,7 +685,7 @@ deployments:
     resources:
       requests:
         memory: 128Mi
-        cpu: 200m
+        cpu: 30m
       limits:
         memory: 512Mi
         cpu: 500m
