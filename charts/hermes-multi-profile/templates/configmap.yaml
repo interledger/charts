@@ -52,15 +52,15 @@ data:
   team-secrets.py: |
     {{- .Files.Get "files/team-secrets.py" | nindent 4 }}
   SOUL.md: |
-    {{- .Files.Get "files/botfather/SOUL.md" | replace "$PROFILES_REPOSITORY" (.Values.profiles.repository | default "(none: the deployment sets no profiles repository yet)") | replace "$PROFILES_REF" .Values.profiles.ref | replace "$PROFILES_PATH" .Values.profiles.path | nindent 4 }}
+    {{- tpl (.Files.Get "files/botfather/SOUL.md") . | replace "$PROFILES_REPOSITORY" (.Values.profiles.repository | default "(none: the deployment sets no profiles repository yet)") | replace "$PROFILES_REF" .Values.profiles.ref | replace "$PROFILES_PATH" .Values.profiles.path | nindent 4 }}
     {{- include "hmp.botfatherContext" . | nindent 4 }}
     {{- with .Values.botFather.extraInstructions }}
     {{- printf "\n%s" . | nindent 4 }}
     {{- end }}
   make-a-bot.md: |
-    {{- .Files.Get "files/botfather/skills/make-a-bot/SKILL.md" | nindent 4 }}
-  # BotFather pushes branches of the profiles repository and opens pull requests with
-  # gh, which reads BOTFATHER_GITHUB_TOKEN from its file at each call.
+    {{- tpl (.Files.Get "files/botfather/skills/make-a-bot/SKILL.md") . | nindent 4 }}
+  # BotFather pushes to the profiles repository and opens pull requests with gh,
+  # which reads BOTFATHER_GITHUB_TOKEN from its file at each call.
   gitconfig: |
     [user]
     	name = {{ .Values.git.authorName }}
