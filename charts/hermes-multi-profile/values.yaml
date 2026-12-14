@@ -144,7 +144,7 @@ workspace:
 # uses about 400Mi. Each loaded bot adds memory: raise the memory limit for many bots.
 resources:
   requests:
-    cpu: 100m
+    cpu: 30m
     memory: 512Mi
   limits:
     cpu: "1"
