@@ -10,10 +10,12 @@ Runs once in the `sync` init container, then every `profiles.syncInterval` secon
    distribution owns.
 3. `hermes profile delete` every bot this sync installed that the repository no longer
    has. Profiles made by hand are never touched.
-4. Write the default profile's config.yaml: the chart's BotFather config plus
+4. Put into the default profile's config.yaml the chart's BotFather config plus
    `gateway.profile_routes`, built from the admins (with the DM IDs that Slack gives
-   for them), every bot's routes.yaml and the catch-all route. The gateway reads its routes only when it starts, so when they
-   change, the sync asks it to restart over its control socket (`pause-for-update`):
+   for them), every bot's routes.yaml and the catch-all route. Every other key of the
+   file stays: Hermes writes its own settings there at runtime (a home channel, a seen
+   hint). The gateway reads its routes only when it starts, so when the sync changes
+   the file, it asks the gateway to restart over its control socket (`pause-for-update`):
    it finishes running turns (agent.restart_drain_timeout), exits, and its supervisor
    starts it again.
 
@@ -22,6 +24,7 @@ It writes what it did to /opt/data/.profile-sync/status.json, which BotFather re
 
 import argparse
 import base64
+import copy
 import datetime
 import hashlib
 import json
@@ -422,12 +425,48 @@ def build_routes(bots, served, settings, status):
     return routes if ok else None
 
 
-def write_default_config(settings, routes):
-    config = read_json(settings["defaultConfigFile"], None)
-    if config is None:
+def merge_over(base, over):
+    """Put every leaf of `over` into `base`. Other keys of `base` stay."""
+    for key, value in over.items():
+        if isinstance(value, dict) and isinstance(base.get(key), dict):
+            merge_over(base[key], value)
+        else:
+            base[key] = copy.deepcopy(value)
+
+
+def drop_removed(base, before, after):
+    """Remove from `base` the keys that `before` set and `after` no longer sets."""
+    for key, value in before.items():
+        if key not in after:
+            base.pop(key, None)
+        elif isinstance(value, dict) and isinstance(after[key], dict) and isinstance(base.get(key), dict):
+            drop_removed(base[key], value, after[key])
+
+
+def write_default_config(settings, routes, state):
+    """Put the chart's BotFather config and the routes into the default profile's
+    config.yaml. Hermes writes its own settings to this file at runtime (a home channel,
+    a seen hint), so every other key stays. Returns True when the file changed."""
+    chart = read_json(settings["defaultConfigFile"], None)
+    if chart is None:
         raise SyncError(f"cannot read {settings['defaultConfigFile']}")
-    config.setdefault("gateway", {})["profile_routes"] = routes
-    return write_if_changed(HOME / "config.yaml", dump_yaml(config))
+    chart.setdefault("gateway", {})["profile_routes"] = routes
+    path = HOME / "config.yaml"
+    current = {}
+    if path.exists():
+        try:
+            current = load_yaml(path) or {}
+        except SyncError as exc:
+            log(f"warning {exc}; writing it again")
+        if not isinstance(current, dict):
+            current = {}
+    config = copy.deepcopy(current)
+    drop_removed(config, state.get("defaultConfig") or {}, chart)
+    merge_over(config, chart)
+    state["defaultConfig"] = chart
+    if path.exists() and config == current:
+        return False
+    return write_if_changed(path, dump_yaml(config))
 
 
 def gateway_state():
@@ -560,7 +599,7 @@ def sync_once(settings, first_pass):
         status["errors"].append("routes: kept the last good route set")
     else:
         state["routes"] = routes
-    if write_default_config(settings, routes):
+    if write_default_config(settings, routes, state):
         status["routesChanged"] = True
         log(f"wrote {HOME / 'config.yaml'} with {len(routes)} routes")
         state["restart"] = {"pending": not first_pass}

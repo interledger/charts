@@ -344,6 +344,20 @@ class PassTest(HomeTestCase):
     def routes(self):
         return (self.home / "config.yaml").read_text()
 
+    def start_with_config(self):
+        """A first pass with a chart config, as the init container does."""
+        self.default_config = Path(self.settings["defaultConfigFile"])
+        self.default_config.write_text('{"model": {"default": "claude-sonnet-5-5"}, "terminal": {"timeout": 180}}')
+        self.run_pass(first=True)
+
+    def config(self):
+        return sync.load_yaml(self.home / "config.yaml")
+
+    def hermes_writes(self, change):
+        config = self.config()
+        change(config)
+        (self.home / "config.yaml").write_text(sync.dump_yaml(config))
+
     def test_a_removed_bot_is_deleted_only_after_the_gateway_drops_its_routes(self):
         self.add("onebot", "C0ONE")
         self.run_pass(first=True)
@@ -385,6 +399,44 @@ class PassTest(HomeTestCase):
         self.assertTrue((self.home / "profiles" / "onebot").is_dir())
         self.assertNotIn("C0ONE", self.routes())
         self.assertIn("stay installed", status["warnings"][0])
+
+    def test_a_setting_that_hermes_writes_stays_and_restarts_nothing(self):
+        self.start_with_config()
+        self.hermes_writes(lambda c: c.update(platforms={"slack": {"home_channel": {"chat_id": "D0ADMIN"}}},
+                                              onboarding={"seen": {"busy_input": True}}))
+        status = self.run_pass()
+        self.assertEqual(self.config()["platforms"]["slack"]["home_channel"]["chat_id"], "D0ADMIN")
+        self.assertTrue(self.config()["onboarding"]["seen"]["busy_input"])
+        self.assertNotIn("routesChanged", status)
+        self.assertFalse(status["restartPending"])
+
+    def test_a_chart_key_that_hermes_changes_is_put_back(self):
+        self.start_with_config()
+        self.hermes_writes(lambda c: c["model"].update(default="another-model", provider="other"))
+        status = self.run_pass()
+        self.assertEqual(self.config()["model"], {"default": "claude-sonnet-5-5", "provider": "other"})
+        self.assertTrue(status["restartPending"])
+
+    def test_a_key_the_chart_no_longer_sets_is_removed(self):
+        self.start_with_config()
+        self.hermes_writes(lambda c: c.update(platforms={"slack": {"home_channel": {"chat_id": "D0ADMIN"}}}))
+        self.default_config.write_text('{"model": {"default": "claude-sonnet-5-5"}}')
+        self.run_pass()
+        self.assertNotIn("terminal", self.config())
+        self.assertIn("platforms", self.config())
+
+    def test_a_new_route_is_written_and_restarts_the_gateway(self):
+        self.start_with_config()
+        self.add("onebot", "C0ONE")
+        status = self.run_pass()
+        self.assertIn("C0ONE", self.routes())
+        self.assertTrue(status["restartPending"])
+
+    def test_an_unreadable_config_is_written_again(self):
+        self.start_with_config()
+        (self.home / "config.yaml").write_text("model: [unclosed\n")
+        self.run_pass()
+        self.assertEqual(self.config()["model"]["default"], "claude-sonnet-5-5")
 
 
 class FakeSlack(http.server.BaseHTTPRequestHandler):

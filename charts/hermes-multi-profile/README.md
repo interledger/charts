@@ -63,9 +63,11 @@ name is the bot's profile name. The `profile-sync` script does these steps at po
    gateway runs with routes that do not name the bot. The sync does not touch a
    profile that a person made by hand, or one that was installed again from another
    source.
-4. Write BotFather's `config.yaml` with the Slack routes. When the routes change,
-   restart the gateway through its control socket. Hermes reads its routes only when
-   it starts. The restart lets running turns finish first
+4. Put the chart's BotFather settings and the Slack routes into BotFather's
+   `config.yaml`. Hermes also writes its own settings to this file, for example the
+   home channel that `/sethome` sets. The sync keeps those keys and changes only its
+   own. When the sync changes the file, it restarts the gateway through its control
+   socket. Hermes reads its routes only when it starts. The restart lets running turns finish first
    (`agent.restart_drain_timeout` in the managed scope). The sync tries the restart
    again on each pass until the gateway runs with a new process ID.
 

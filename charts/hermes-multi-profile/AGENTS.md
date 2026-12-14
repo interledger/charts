@@ -45,6 +45,10 @@ changeset, and the release pull request sets `version`.
    `/opt/data/gateway.sock` (`pause-for-update`) when the routes change. Keep
    `agent.restart_drain_timeout` in the managed scope above 0. With 0, Hermes cuts off
    running turns.
+   BotFather's `config.yaml` is shared: Hermes writes its own settings there at
+   runtime. The sync changes only the chart's keys and the routes, and restarts only
+   when it changed the file. Rebuilding the whole file deletes those settings and
+   restarts the gateway after each one.
 8. **The sync deletes only what it owns.** It deletes a profile only when Hermes
    records the sync's staging folder as the profile's source, and only after the
    gateway runs with routes that do not name it. It deletes nothing and keeps the last
