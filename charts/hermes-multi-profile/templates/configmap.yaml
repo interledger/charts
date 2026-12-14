@@ -42,7 +42,8 @@ data:
   # Hermes' managed scope, mounted read-only at /etc/hermes. No profile can change it.
   managed-config.yaml: |
     {{- toYaml .Values.managed.config | nindent 4 }}
-  # BotFather's config.yaml. profile-sync adds gateway.profile_routes and writes it.
+  # BotFather's config.yaml. profile-sync adds gateway.profile_routes and puts these keys
+  # into the file; it keeps the keys that Hermes writes there at runtime.
   default-config.json: |
     {{- toPrettyJson $botfather | nindent 4 }}
   profile-sync.json: |
