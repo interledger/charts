@@ -1,5 +1,11 @@
 # hermes-multi-profile
 
+## 0.5.0
+
+### Minor Changes
+
+- ce032ad: Add `botFather.pullRequests`. Set it to `false` to let BotFather commit to the profiles branch and push, after the admin agrees, instead of opening a pull request.
+
 ## 0.4.1
 
 ### Patch Changes
